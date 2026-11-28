@@ -2,14 +2,16 @@
 
 > **SECURITY TEST FIXTURE ONLY — NOT PRODUCTION READY.**
 > Nothing here is a chat template or a secure chat backend. These collections reproduce how a
-> chat built directly on Mozia Core v1.1.0 record ACLs behaves, so the suite can **measure** it.
-> Core v1.1.0 does not enforce membership on message writes, sender identity, or revocation
-> of history (mozia-core#28). See [docs/CHAT_PLAN.md](../../docs/CHAT_PLAN.md), "Security status".
+> chat built directly on Mozia Core record ACLs behaves, so the suite can **measure** it.
+> Core v1.1.1, like v1.1.0, does not enforce membership on message writes, sender identity, or
+> revocation of history (mozia-core#28). See [docs/CHAT_PLAN.md](../../docs/CHAT_PLAN.md), "Security status".
 
 ## What it does
 
 `security.mjs` runs against a real Core in CircleCI's `core-integration` job, after the
-owner approves it: Core v1.1.0 `d0b4a8c`, PostgreSQL 16, Reverb and a database queue worker.
+owner approves it: the pinned Core release (v1.1.1 `ce323e4`, see
+[Qualification against Core 1.1.1](#qualification-against-core-111)), PostgreSQL 16, Reverb
+and a database queue worker.
 - **Every case asserts the TARGET secure behaviour** (the contract in CHAT_PLAN.md), never
   the vulnerable one. An observed exploit never counts as a pass.
 - **The cases come from the Release 38D.0 security review.** That review was source-only; this
