@@ -151,7 +151,7 @@ The four public values:
 
 ## Costs (credits)
 
-**Measured** on this project, from CircleCI Insights, pipelines #1–#4 (2026-11-28):
+**Measured** on this project, from CircleCI Insights, pipelines #1–#6 (2026-11-28):
 
 | Job | Measured | Trigger |
 |---|---|---|
@@ -159,17 +159,17 @@ The four public values:
 | `ci-config-check` (small) | **1–2** | automatic |
 | `web-tasks-build` (medium) | **2** | automatic |
 | `core-integration` (Core v1.1.0 + PostgreSQL 16 + Reverb + worker; 3 suites, 20 tests) | **15–18** per run (about 90 s; the first run on a cold Composer cache cost 18) | approval |
+| `android-tasks-build` (large; debug build, 5 unit tests, lint) | **61** on a cold Gradle cache (181 s, pipeline #6). A run that failed on the image's default JDK 21 cost 44. | approval |
 
 A typical push that only touches the web or backend paths costs **about 4–5**, plus about
-15–18 if Core integration is approved.
+15–18 if Core integration is approved. A warm-cache Android run isn't measured yet.
 
 **Not measured yet** (estimates, from this organisation's other projects):
 
 | Job | Estimate | Trigger |
 |---|---|---|
-| `android-tasks-build` (large) | about 30–150 (unknown until its first run) | approval |
 | Electron / React Native / Flutter Android builds | about 30 / 100–150 / 100–150 | approval |
-| Full Linux matrix | about 50–200 (mostly the Android build) | API trigger plus approval |
+| Full Linux matrix | about 80–100 (from the measured jobs; mostly the Android build) | API trigger plus approval |
 | `macos-builds` (`m4pro.medium`) | about 500–800 (an iOS run on another project cost about 722) | API trigger plus approval |
 
 ## Pinned toolchain
@@ -178,28 +178,31 @@ A typical push that only touches the web or backend paths costs **about 4–5**,
 |---|---|
 | Base | `cimg/base:2026.11-24.04` (Ubuntu 24.04) |
 | PostgreSQL | `cimg/postgres:16.16` |
-| Android | `cimg/android:2026.11.4` |
+| Android | `cimg/android:2026.11.4`, switched to its JDK 17 (the image default, 21, fails AGP 8.2's JDK image transform) |
 | PHP | 8.3 (Ubuntu packages) with Composer 2.11.2 (checksum-verified) |
 | Node.js | 22.23.4 (checksum-verified) |
 | Flutter | 3.44.0 (git tag) |
 | Playwright | `@playwright/test` 1.65.1 (lockfile) |
 | Xcode | 16.4.0 (macOS, approval only) |
 
-The image tags were confirmed on Docker Hub. The first run proves they work.
+The image tags were confirmed on Docker Hub. The base, PostgreSQL, PHP, Node.js, Playwright
+and Android entries are proven by runs; Flutter and Xcode are not yet.
 
 ## Known limitations
 
-- **No run yet:** nothing here is proven until the first CircleCI execution.
 - **No GUI tests:** no emulator, simulator or device farm, so native GUI behaviour is
   verified manually on devices.
 - **Scaffolds:** React Native, Flutter and Electron jobs are scaffolds. They fail closed
   until those examples exist, and their APK paths are tool defaults to confirm then.
-- **Android needs PR #1:** `android-tasks-build` fails closed on a branch without
-  `examples/android-compose` (see below).
 - **No iOS app files:** the macOS job yields no installable artifact (see above), and iOS
   builds will need read access to `mozia-ios` while it's private.
 
 ## Qualifying PR #1 (Android) under this CI
+
+**Done (2026-11-28):** pipeline #6 at `fd39875` ran Gradle on JDK 17; debug build, unit tests
+5/5 and lint (0 errors) passed; artifact
+`debug-apk/mozia-tasks-android-DEBUG-build-check-fd39875.apk`. PR #1 merged as `235a2e0`.
+The steps that were followed:
 
 PR #1 (`feat/android-compose-01`) and this PR are disjoint except for `README.md`, where they
 edit different sections. When the owner approves:
