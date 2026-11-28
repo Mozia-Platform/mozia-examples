@@ -817,7 +817,7 @@ const meta = {
 };
 console.log('== Chat SECURITY QUALIFICATION (baseline; NOT a release gate). Every case asserts the TARGET secure behaviour.');
 console.log(`== Registered: ${cases.length} cases (expect secure ${inventory.secure ?? 0}, known vulnerable ${inventory.vulnerable ?? 0}, hypothesis ${inventory.hypothesis ?? 0})`);
-const inventoryMatches = Object.keys({ ...inventory, ...EXPECTED_INVENTORY }).every((k) => inventory[k] === EXPECTED_INVENTORY[k]);
+const inventoryMatches = Object.keys({ ...inventory, ...EXPECTED_INVENTORY }).every((k) => (inventory[k] ?? 0) === (EXPECTED_INVENTORY[k] ?? 0));
 if (!inventoryMatches || cases.length !== 35 || new Set(cases.map((c) => c.id)).size !== cases.length) {
   results.push({ id: 'INVENTORY', group: 'setup', title: 'The registered cases match the documented inventory (28 / 7 / 0, unique ids)', expect: 'secure', classification: 'FAIL', message: `registered ${JSON.stringify(inventory)}, documented ${JSON.stringify(EXPECTED_INVENTORY)}`, evidence: {}, ms: 0 });
 }
