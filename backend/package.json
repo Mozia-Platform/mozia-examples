@@ -1,0 +1,14 @@
+{
+  "name": "mozia-examples-backend",
+  "private": true,
+  "description": "Provisions the shared Mozia Tasks backend on a local Mozia Core v1.1.0.",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "provision": "node setup/provision.mjs"
+  },
+  "dependencies": {
+    "@mozia/js": "0.3.0",
+    "mozia-cli": "0.2.0"
+  }
+}

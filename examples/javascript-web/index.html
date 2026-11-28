@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Mozia Tasks</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <h1>Mozia Tasks</h1>
+      <div id="account" class="account" hidden>
+        <span id="account-email"></span>
+        <button type="button" id="logout" class="secondary">Log out</button>
+      </div>
+    </header>
+
+    <main>
+      <p id="error" class="error" role="alert" hidden></p>
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <section id="auth" class="card" aria-labelledby="auth-title" hidden>
+        <h2 id="auth-title">Sign in</h2>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" id="tab-login" aria-selected="true">Log in</button>
+          <button type="button" role="tab" id="tab-signup" aria-selected="false">Sign up</button>
+        </div>
+        <form id="auth-form" novalidate>
+          <label id="name-row" hidden>Name <input name="name" autocomplete="name" /></label>
+          <label>Email <input name="email" type="email" autocomplete="email" required /></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
+          <label id="confirm-row" hidden>Confirm password
+            <input name="passwordConfirmation" type="password" autocomplete="new-password" /></label>
+          <button type="submit" id="auth-submit">Log in</button>
+        </form>
+      </section>
+
+      <section id="tasks" class="card" aria-labelledby="tasks-title" hidden>
+        <h2 id="tasks-title">Your tasks</h2>
+        <form id="new-task" class="row">
+          <label class="grow">New task <input name="title" maxlength="200" required /></label>
+          <button type="submit">Add</button>
+        </form>
+        <p id="tasks-status" class="muted" aria-live="polite"></p>
+        <ul id="task-list" class="tasks" aria-busy="false"></ul>
+      </section>
+    </main>
+
+    <footer class="muted">
+      Signed-in users see only their own tasks: Mozia Core makes each record private to the app
+      user who created it.
+    </footer>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

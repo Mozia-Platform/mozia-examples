@@ -1,0 +1,8 @@
+{
+  "fields": [
+    { "name": "title", "type": "string", "required": true },
+    { "name": "done", "type": "boolean" },
+    { "name": "notes", "type": "text" }
+  ],
+  "strict": true
+}

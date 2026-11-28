@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+dist/
+.vite/
+*.log
+
+# Local configuration and generated credentials: never commit
+.env
+.env.*
+!.env.example
+backend/.generated/
+
+# Test output
+test-results/
+playwright-report/
+
+.DS_Store

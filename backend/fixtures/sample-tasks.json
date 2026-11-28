@@ -1,0 +1,29 @@
+{
+  "alice": [
+    {
+      "title": "Read the Mozia quick start",
+      "done": true
+    },
+    {
+      "title": "Create the tasks collection",
+      "done": true
+    },
+    {
+      "title": "Try the JavaScript example",
+      "done": false,
+      "notes": "Sign in as Alice, then as Bob: each sees only their own tasks."
+    }
+  ],
+  "bob": [
+    {
+      "title": "Bob's first task",
+      "done": false
+    }
+  ],
+  "carol": [
+    {
+      "title": "Carol's only task",
+      "done": false
+    }
+  ]
+}

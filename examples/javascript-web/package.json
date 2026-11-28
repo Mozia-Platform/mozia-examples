@@ -1,0 +1,20 @@
+{
+  "name": "mozia-tasks-javascript-web",
+  "private": true,
+  "description": "Mozia Tasks for the browser, built on the published @mozia/js 0.3.0.",
+  "type": "module",
+  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@mozia/js": "0.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "vite": "^8.4.0"
+  }
+}
