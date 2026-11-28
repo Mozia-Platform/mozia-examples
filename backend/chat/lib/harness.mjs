@@ -99,7 +99,9 @@ export async function api(app, { method = 'GET', path, token, body, key = app.cl
     let json = null;
     const text = await res.text();
     try { json = text ? JSON.parse(text) : null; } catch { json = null; }
-    return { status: res.status, json, retryAfter };
+    // Rate-limit headers as evidence (limit and remaining only; no identifiers).
+    const rateLimit = { limit: res.headers.get('X-RateLimit-Limit'), remaining: res.headers.get('X-RateLimit-Remaining') };
+    return { status: res.status, json, retryAfter, rateLimit };
   }
 }
 
