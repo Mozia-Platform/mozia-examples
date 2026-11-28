@@ -1,8 +1,7 @@
 # CI policy and build matrix
 
-**Status:** configuration prepared and validated with `circleci config validate`. **No
-CircleCI run has happened yet:** the project isn't connected (see "Owner setup and first
-run").
+**Status:** connected and running. The first Core integration passed **20/20**
+(pipeline #2, `e90930e`): backend contract 3/3, web acceptance 9/9, realtime 8/8.
 
 **Owner rule:** all automated builds and tests run on **CircleCI only**:
 - never on a developer Mac;
@@ -150,23 +149,28 @@ The four public values:
      creator in realtime snapshots ([REALTIME.md](REALTIME.md) §1.7). Download the JUnit
      report and the redacted logs, and file the result in mozia-core.
 
-## Cost estimates (credits; replace with measured values after the first run)
+## Costs (credits)
 
-Measured on this organisation's other projects:
-- a medium Docker job is about 10 credits per minute;
-- the Android SDK `checks` workflow cost 113–119 credits per run;
-- an iOS `m4pro.medium` run cost about 722.
+**Measured** on this project, from CircleCI Insights, pipelines #1–#4 (2026-11-28):
+
+| Job | Measured | Trigger |
+|---|---|---|
+| `select` (small) | **1** per push | automatic |
+| `ci-config-check` (small) | **1–2** | automatic |
+| `web-tasks-build` (medium) | **2** | automatic |
+| `core-integration` (Core v1.1.0 + PostgreSQL 16 + Reverb + worker; 3 suites, 20 tests) | **15–18** per run (about 90 s; the first run on a cold Composer cache cost 18) | approval |
+
+A typical push that only touches the web or backend paths costs **about 4–5**, plus about
+15–18 if Core integration is approved.
+
+**Not measured yet** (estimates, from this organisation's other projects):
 
 | Job | Estimate | Trigger |
 |---|---|---|
-| `select` (small) | about 1–3 per push | automatic |
-| `ci-config-check` (small) | about 1 | automatic |
-| `web-tasks-build` | about 10–20 | automatic |
-| `android-tasks-build` (large) | about 80–150 (lower with a warm cache) | approval |
-| `core-integration` (all three suites) | about 80–120 | approval |
+| `android-tasks-build` (large) | about 30–150 (unknown until its first run) | approval |
 | Electron / React Native / Flutter Android builds | about 30 / 100–150 / 100–150 | approval |
-| Full Linux matrix (today's examples) | about 200–300 | API trigger plus approval |
-| `macos-builds` (`m4pro.medium`) | about 500–800 | API trigger plus approval |
+| Full Linux matrix | about 50–200 (mostly the Android build) | API trigger plus approval |
+| `macos-builds` (`m4pro.medium`) | about 500–800 (an iOS run on another project cost about 722) | API trigger plus approval |
 
 ## Pinned toolchain
 
