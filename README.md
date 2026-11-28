@@ -56,6 +56,19 @@ docs/           the example contract and SDK compatibility notes
    ```
    Sign in with a demo user from `backend/.generated/demo-users.env`, or sign up a new one.
 
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/CONTRACT.md](docs/CONTRACT.md) | the Tasks journey every example implements |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | SDK differences that matter to the examples |
+| [docs/CI.md](docs/CI.md) | CircleCI-only build policy, matrix, costs, owner setup |
+| [docs/TEMPLATES.md](docs/TEMPLATES.md) | what Core's templates and features really provide, per domain |
+| [docs/REALTIME.md](docs/REALTIME.md) | realtime (Beta): how it works, per-SDK support, CI smoke |
+| [docs/CHAT_PLAN.md](docs/CHAT_PLAN.md) | the Electron and React Native chat plan, and physical-device testing |
+| [docs/DEVTOOLS.md](docs/DEVTOOLS.md) | Core DevTools pages: requirements and known defects |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | structure, dependency decisions, release gates |
+
 ## Security
 
 - **Apps get the PUBLIC client key only.** It identifies the app and grants nothing on its
