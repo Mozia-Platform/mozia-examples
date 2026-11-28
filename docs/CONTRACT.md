@@ -44,7 +44,7 @@ between platforms; what the user sees and what Core stores must not.
 - **Keep the session token** in the platform's private storage, and delete it on logout:
   - browser: `sessionStorage`;
   - iOS: Keychain;
-  - Android: encrypted storage;
+  - Android: encrypted with an Android Keystore key;
   - Flutter and React Native: a secure-storage plugin.
 - **Optional features, clearly marked:**
   - **Realtime is Beta.** Show it only where the SDK supports it, and say it is Beta.
