@@ -39,8 +39,8 @@ between platforms; what the user sees and what Core stores must not.
   - no mocked backend, and no fake success;
   - tests may cut the network to check the error state.
 - **No ACL code in the apps:** isolation comes from Core's owner-scoped records.
-- **Validate the title in the app.** Core 1.1.0 stores an empty required string as `null`
-  instead of rejecting it.
+- **Validate the title in the app.** Core 1.1.1 rejects an empty required string with `422`
+  (Core 1.1.0 stored it as `null`); validating first shows the message without a round trip.
 - **Keep the session token** in the platform's private storage, and delete it on logout:
   - browser: `sessionStorage`;
   - iOS: Keychain;

@@ -10,7 +10,7 @@ through the SDK.
   `local.properties`.
 - **An emulator or device running Android 7.0 (API 24) or newer.** Tested on an API 36 emulator
   (see Acceptance).
-- **The shared backend:** a local Mozia Core v1.1.0, provisioned with
+- **The shared backend:** a local Mozia Core v1.1.1, provisioned with
   `npm run provision` (see [`../../backend`](../../backend/README.md)).
 
 **Toolchain:**
@@ -104,7 +104,7 @@ They are never written into the project.
 - **Unit tests:** 5/5.
 - **Lint:** 0 errors.
 - **Emulator** (`connectedDebugAndroidTest`): **8/8**, on the Pixel 9 Pro XL AVD, Android 16
-  (API 36, x86_64), against Mozia Core v1.1.0:
+  (API 36, x86_64), against Mozia Core v1.1.0 (not yet re-run against v1.1.1):
 
 | Test | What it proves |
 |---|---|
