@@ -9,10 +9,22 @@ mkdir -p "$RUN_DIR" test-results/core-logs
 export MOZIA_SERVER_URL=http://127.0.0.1:18480
 export MOZIA_REVERB_KEY=mozia-ci-key MOZIA_REVERB_HOST=127.0.0.1 MOZIA_REVERB_PORT=18481
 
+# Logs become artifacts, so they are redacted first: Mozia keys, bearer and session tokens,
+# passwords and secrets are masked. The keys and passwords of this job are throwaway anyway.
+redact() {
+  sed -E \
+    -e 's/mz_(client|javascript|rest|master|webhook|file|dotnet)_[A-Za-z0-9_]+/mz_\1_[REDACTED]/g' \
+    -e 's/(Bearer )[^ "'"'"',}]+/\1[REDACTED]/g' \
+    -e 's/("?(session_token|password|password_confirmation|token|secret|raw_key|app_secret)"?[[:space:]]*[:=][[:space:]]*"?)[^",} ]+/\1[REDACTED]/gI' \
+    "$1" > "$2"
+}
+
 stop() {
   for p in serve reverb worker; do kill "$(cat "$RUN_DIR/$p.pid" 2>/dev/null)" 2>/dev/null || true; done
-  cp "$RUN_DIR"/*.log test-results/core-logs/ 2>/dev/null || true
-  cp "$CORE_DIR/storage/logs/laravel.log" test-results/core-logs/ 2>/dev/null || true
+  for f in "$RUN_DIR"/*.log "$CORE_DIR/storage/logs/laravel.log"; do
+    [ -f "$f" ] && redact "$f" "test-results/core-logs/$(basename "$f")"
+  done
+  return 0
 }
 trap stop EXIT
 

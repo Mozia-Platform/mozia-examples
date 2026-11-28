@@ -1,11 +1,12 @@
 # CI policy and build matrix
 
-**Status:** configuration prepared; **no CircleCI run has happened yet.** The project isn't
-connected to CircleCI (see "Owner setup").
+**Status:** configuration prepared and validated with `circleci config validate`. **No
+CircleCI run has happened yet:** the project isn't connected (see "Owner setup and first
+run").
 
 **Owner rule:** all automated builds and tests run on **CircleCI only**:
 - never on a developer Mac;
-- no emulators or simulators in CI either;
+- no emulators or simulators anywhere;
 - native GUI acceptance stays manual on real devices.
 
 ## How a pipeline runs
@@ -14,115 +15,200 @@ connected to CircleCI (see "Owner setup").
    `select`.
    - `scripts/ci/select-jobs.sh` compares the push with `origin/main`, or with the previous
      commit on `main`, and turns the changed paths into flags.
-   - If no example, backend or CI path changed (a docs-only push), the pipeline **stops here**.
+   - The flags go to `.circleci/continue.yml` through CircleCI's continuation API, with the
+     job's own short-lived `CIRCLE_CONTINUATION_KEY`.
+   - If nothing relevant changed (for example a docs-only push), the pipeline **stops here**.
 2. **`.circleci/continue.yml`** runs one workflow per flagged area:
 
-| Area (paths) | Workflow | Jobs | Automatic? |
-|---|---|---|---|
-| `.circleci/` | `ci-config` | `ci-config-check` (script syntax) | yes |
-| `examples/javascript-web/`, `backend/`, `scripts/ci/` | `web-tasks` | `web-tasks-build` (npm ci, Vite build) | yes |
-| `examples/android-compose/` | `android-tasks` | `android-tasks-build` (assembleDebug, JVM unit tests, lint; **no emulator**) | yes |
-| `examples/electron-chat/` | `electron` | `electron-linux-build` (lint, test, Linux package) | yes, once the example exists |
-| `examples/react-native/` | `rn-android` | `rn-android-build` (tests, debug APK; **no emulator**) | yes, once the example exists |
-| `examples/flutter/` | `flutter-android` | `flutter-android-build` (analyze, test, debug APK; **no emulator**) | yes, once the example exists |
-| `backend/`, `examples/javascript-web/`, `backend/realtime/` | `integration` | `approve-core-integration` → `core-integration` | **manual approval** |
-| API trigger with `full_matrix=true` | `full-matrix` | approval → web build → Android build → Core integration (serialized) | **manual approval** |
-| API trigger with `run_macos=true` | `macos` | approval → `macos-builds` | **manual approval**; never selected by a push |
+| Area (paths) | Workflow and jobs | Runs |
+|---|---|---|
+| `.circleci/` | `ci-config` → `ci-config-check` (script syntax) | **automatically** (small) |
+| `examples/javascript-web/`, `backend/`, `scripts/ci/` | `web-tasks` → `web-tasks-build` (npm ci, Vite build) | **automatically** (medium, short) |
+| `examples/android-compose/` | `android-tasks` → `approve-android-tasks-build` → `android-tasks-build` | after **approval** |
+| `examples/electron-chat/` | `electron` → approval → `electron-linux-build` | after **approval** |
+| `examples/react-native/` | `rn-android` → approval → `rn-android-build` | after **approval** |
+| `examples/flutter/` | `flutter-android` → approval → `flutter-android-build` | after **approval** |
+| `backend/`, `examples/javascript-web/`, `backend/realtime/` | `integration` → `approve-core-integration` → `core-integration` | after **approval** |
+| API trigger `full_matrix=true` | `full-matrix` → approval → web build → Core integration → Android build (serialized) | after **approval** |
+| API trigger `run_macos=true` | `macos` → `approve-macos` → `macos-builds` | after **approval**; never selected by a push |
+
+**Approval semantics:**
+- A pending approval costs nothing.
+- When a newer push arrives, auto-cancel drops the older pending workflows on branches
+  other than `main`.
+- **Approving runs the code of that commit, so review the diff first.**
 
 **`core-integration`** starts **one** real Mozia Core per pipeline:
-- Core **v1.1.0** (`d0b4a8c`), checked out read-only with the `mozia-core-read` context's
-  deploy key;
+- Core **v1.1.0** (`d0b4a8c`), checked out read-only;
 - **PostgreSQL 16** (service container), Core, **Reverb** and a **database queue worker**,
   all in one step, because CircleCI ends background processes when a step ends;
-- a one-off administrator with a random password that exists only in the step;
-- provisioning through the official tools (`backend/setup/provision.mjs`).
+- a one-off administrator with a random password that exists only inside that step;
+- provisioning through the official tools.
 
 It then runs only the selected suites:
-- `backend/setup/verify.mjs`: schema, permissions, public-key denial, owner scoping;
+- `backend/setup/verify.mjs`;
 - the JavaScript example's Playwright acceptance (headless Chromium);
-- `backend/realtime/smoke.mjs`: realtime Beta (see [REALTIME.md](REALTIME.md)).
-
-JUnit results go to the Tests tab; Core, Reverb and worker logs are stored as artifacts. No
-key or password is printed or stored.
+- `backend/realtime/smoke.mjs` ([REALTIME.md](REALTIME.md)).
 
 **Redis** isn't started: Core 1.1 with `REVERB_SCALING_ENABLED=false` and a database queue
-doesn't need it. Add `cimg/redis:7.4.12` only when Reverb horizontal scaling is tested.
+doesn't need it.
 
-## Pinned toolchain
+## Artifacts (clearly debug; never releases)
 
-| Tool | Version | How |
+| Job | Artifact path (CircleCI "Artifacts" tab) | Built from | Notes |
+|---|---|---|---|
+| `android-tasks-build` | `debug-apk/mozia-tasks-android-DEBUG-<mode>-<sha>.apk` | `examples/android-compose/app/build/outputs/apk/debug/app-debug.apk` (path confirmed by a build of this project) | `<mode>` is `device` or `build-check` (below) |
+| `android-tasks-build` | `android-tasks-reports/` | `app/build/reports` (lint, unit tests) | |
+| `rn-android-build` | `debug-apk/mozia-react-native-DEBUG-<sha>.apk` | `android/app/build/outputs/apk/debug/app-debug.apk` | React Native 0.77 default path; confirm when the example exists |
+| `flutter-android-build` | `debug-apk/mozia-flutter-DEBUG-<sha>.apk` | `build/app/outputs/flutter-apk/app-debug.apk` | Flutter default; confirm when the example exists |
+| `electron-linux-build` | `electron-chat-linux/` | `examples/electron-chat/dist` | unsigned Linux package |
+| `core-integration` | `core-integration/` | JUnit results and **redacted** Core, Reverb, worker and Laravel logs | keys, tokens and passwords masked |
+
+**What a debug APK is:**
+- It's signed with the **debug key that Gradle generates inside that job**. A new job means a
+  new key, so installing a newer artifact over an older one fails: uninstall first.
+- It's **not** production-signed, and no keystore or signing credential is used or stored.
+
+**Two kinds of Tasks APK:**
+
+| Kind | When | What it's for |
 |---|---|---|
-| Base image | `cimg/base:2026.11-24.04` (Ubuntu 24.04) | Docker Hub tag |
-| PostgreSQL | `cimg/postgres:16.16` | service container |
-| Android | `cimg/android:2026.11.4` | JDK 17, Android SDK |
-| PHP | 8.3 (Ubuntu packages) and Composer 2.11.2 | Composer checksum-verified |
-| Node.js | 22.23.4 | tarball checksum-verified |
-| Flutter | 3.44.0 | git tag |
-| Playwright | `@playwright/test` 1.65.1 (lockfile) | browsers installed in the job |
-| Xcode (macOS only) | 16.4.0 on `m4pro.medium` | approval-gated |
+| **`build-check`** (default) | no device settings | placeholder configuration; it proves the app builds, **but it can't reach a backend** |
+| **`device`** | the owner has set four **public** values as project environment variables | an APK configured for a development backend the phone can reach ([CHAT_PLAN.md](CHAT_PLAN.md), physical devices) |
 
-**Caches:** npm (keyed by `package-lock.json`), Composer vendor (keyed by the Core commit),
-and Gradle (keyed by wrapper and build files).
+The four public values:
+- `MOZIA_DEVICE_SERVER_URL` (https only);
+- `MOZIA_DEVICE_APP_ID`;
+- `MOZIA_DEVICE_CLIENT_KEY` (a **public** `mz_client_` key; refused otherwise);
+- `MOZIA_DEVICE_TASKS_COLLECTION_ID`.
 
-## Cost estimates (credits; to be replaced by measured values after the first runs)
+**Retention:** set artifact and test-result retention to the shortest your plan allows
+(owner setup, step 4).
 
-Based on credits measured on this organisation's other projects:
+## macOS and iOS: what the macOS job really does
+
+- **`macos-builds`** is an **unsigned compile against the iOS Simulator SDK**
+  (`CODE_SIGNING_ALLOWED=NO`):
+  - it produces **no installable iPhone app (no `.ipa`)**;
+  - it boots no simulator;
+  - it uses no certificate or profile.
+- It runs only from an API trigger with `run_macos=true`, after approval. Today it fails
+  closed, because no iOS example exists yet.
+
+**Future signed device builds** (not configured; each step needs owner approval):
+1. **Decide the distribution:**
+   - Ad Hoc (registered device UDIDs);
+   - TestFlight (App Store Connect; simplest for a few test phones);
+   - Developer ID for Electron macOS (notarized `.dmg`).
+2. **Signing material:**
+   - created by the owner in the Apple Developer account;
+   - stored only in a **restricted CircleCI context**, for example `apple-signing`, limited
+     to an owner-only security group;
+   - for example a fastlane match private repository plus an App Store Connect API key;
+   - never in git, project environment variables or logs.
+3. **A separate approval-only job** builds and signs the IPA (or `.dmg`), uploads to
+   TestFlight (or notarizes), and stores no signing files as artifacts.
+4. **Cost:** macOS credits per run (about 500–800 on `m4pro.medium`), only when triggered.
+
+## Security review (configuration as of this PR)
+
+| Topic | Finding | Status, or what the owner must set |
+|---|---|---|
+| Fork pull requests | Fork builds would run untrusted code | **Set "Build forked pull requests: OFF"** and "Pass secrets to forked PRs: OFF" |
+| Context `mozia-core-read` (read-only Core deploy key) | Used only by `core-integration`, which always sits behind an approval. But a collaborator's branch can edit `continue.yml` and remove that approval, and the setup job runs automatically. | **Restrict the context to an owner-only security group.** CircleCI then lets a job use it only when the person who triggers or approves it is in that group. Also restrict it to the `mozia-examples` and SDK projects. |
+| Deploy-key handling | Written to `~/.ssh` with mode 600 only for the clone, deleted by a trap, with GitHub's host key pinned and nothing echoed | OK |
+| Dynamic-config continuation | The continuation key is short-lived and job-scoped; it's sent in a request body and never printed | OK. **Enable "dynamic config using setup workflows".** |
+| Secret masking | CircleCI masks project and context secrets in logs. The admin password and the provisioned keys exist only inside the `core-integration` step and are never printed. | OK |
+| Logs as artifacts | Core, Reverb, worker and Laravel logs could contain keys or tokens | **Fixed:** redacted before storing (`scripts/ci/with-core.sh`) |
+| Automatic credit use | Earlier draft: Android, Electron, React Native and Flutter builds ran automatically per path | **Fixed:** only `select`, `ci-config-check` and `web-tasks-build` are automatic |
+| Auto-cancel | Redundant workflows on non-default branches | **Set "Auto-cancel redundant workflows: ON"** |
+| Branch filters | No job needs one: area selection plus approvals bound cost, and no workflow is scheduled | OK |
+| Generated configuration | `backend/.generated/*`, written in CI by provisioning (throwaway keys and passwords), is never stored as an artifact | OK |
+
+## Owner setup and first run
+
+1. **Connect the project:** CircleCI → Projects → `mozia-examples` → **Set Up Project** →
+   "use the `.circleci/config.yml` in my repo", branch `ci/circleci-foundation-01`.
+2. **Project Settings → Advanced:**
+   - dynamic config using setup workflows **ON**;
+   - build forked PRs **OFF**;
+   - pass secrets to forked PRs **OFF**;
+   - auto-cancel redundant workflows **ON**.
+3. **Organization Settings → Contexts → `mozia-core-read`:** restrict it to an **owner-only
+   security group** and to the projects that need it.
+4. **Retention:** set artifact and test-result retention to the shortest your plan allows.
+5. **First run:** push to the branch, or re-run the pipeline. Expect:
+   - **`select`:** it prints the flags. For this branch: `web_tasks`, `backend`, `realtime`
+     and `ci_config` are true.
+   - **Automatic:** `ci-config-check` and `web-tasks-build`.
+   - **Waiting:** `approve-core-integration`.
+6. **Inspect** the logs and the **actual credit usage** in CircleCI's Insights or Plan
+   usage, and compare them with the estimates below.
+7. **Only after reviewing:** approve `approve-core-integration` **once**.
+8. **Keep any failure as evidence.** Don't re-run until green, and don't weaken a test.
+   - **Realtime failures may be genuine Core bugs**, for example the suspected missing
+     creator in realtime snapshots ([REALTIME.md](REALTIME.md) §1.7). Download the JUnit
+     report and the redacted logs, and file the result in mozia-core.
+
+## Cost estimates (credits; replace with measured values after the first run)
+
+Measured on this organisation's other projects:
 - a medium Docker job is about 10 credits per minute;
 - the Android SDK `checks` workflow cost 113–119 credits per run;
 - an iOS `m4pro.medium` run cost about 722.
 
-| Job | Estimate |
+| Job | Estimate | Trigger |
+|---|---|---|
+| `select` (small) | about 1–3 per push | automatic |
+| `ci-config-check` (small) | about 1 | automatic |
+| `web-tasks-build` | about 10–20 | automatic |
+| `android-tasks-build` (large) | about 80–150 (lower with a warm cache) | approval |
+| `core-integration` (all three suites) | about 80–120 | approval |
+| Electron / React Native / Flutter Android builds | about 30 / 100–150 / 100–150 | approval |
+| Full Linux matrix (today's examples) | about 200–300 | API trigger plus approval |
+| `macos-builds` (`m4pro.medium`) | about 500–800 | API trigger plus approval |
+
+## Pinned toolchain
+
+| Tool | Version |
 |---|---|
-| `select` (small, every push) | about 1–3 |
-| `web-tasks-build` | about 10–20 |
-| `android-tasks-build` (large) | about 80–150 (lower with a warm Gradle cache) |
-| `core-integration` (all three suites) | about 80–120 |
-| Electron, React Native and Flutter Android builds | about 30 / 100–150 / 100–150 |
-| **Full Linux matrix (today's examples)** | **about 200–300** |
-| `macos-builds` (`m4pro.medium`) | **about 500–800 per run** |
+| Base | `cimg/base:2026.11-24.04` (Ubuntu 24.04) |
+| PostgreSQL | `cimg/postgres:16.16` |
+| Android | `cimg/android:2026.11.4` |
+| PHP | 8.3 (Ubuntu packages) with Composer 2.11.2 (checksum-verified) |
+| Node.js | 22.23.4 (checksum-verified) |
+| Flutter | 3.44.0 (git tag) |
+| Playwright | `@playwright/test` 1.65.1 (lockfile) |
+| Xcode | 16.4.0 (macOS, approval only) |
 
-## Owner setup (required before any run)
+The image tags were confirmed on Docker Hub. The first run proves they work.
 
-1. **Connect the project:** CircleCI → Projects → `mozia-examples` → **Set Up Project** →
-   "use the `.circleci/config.yml` in my repo", branch `ci/circleci-foundation-01` (or
-   `main` after the merge).
-2. **Project Settings → Advanced:**
-   - **Enable dynamic config using setup workflows: ON** (required);
-   - Build forked pull requests: **off**;
-   - Pass secrets to builds from forked pull requests: **off**;
-   - Auto-cancel redundant workflows: **on**.
-3. **Context `mozia-core-read`:** if it's restricted to projects or groups, allow
-   `mozia-examples`. It holds only the read-only Core deploy key.
-4. **Retention:** set artifact and test-result retention to the shortest your plan allows
-   (for example 7 days).
-5. **macOS:** confirm the organisation's macOS entitlement before triggering `run_macos`. Its
-   jobs compile unsigned only; signing needs a separate decision (below).
+## Known limitations
 
-**First verification:** push the branch, then approve `approve-core-integration` once.
-Compare the measured credits with the table above.
+- **No run yet:** nothing here is proven until the first CircleCI execution.
+- **No GUI tests:** no emulator, simulator or device farm, so native GUI behaviour is
+  verified manually on devices.
+- **Scaffolds:** React Native, Flutter and Electron jobs are scaffolds. They fail closed
+  until those examples exist, and their APK paths are tool defaults to confirm then.
+- **Android needs PR #1:** `android-tasks-build` fails closed on a branch without
+  `examples/android-compose` (see below).
+- **No iOS app files:** the macOS job yields no installable artifact (see above), and iOS
+  builds will need read access to `mozia-ios` while it's private.
 
-## Mobile, desktop and signing
+## Qualifying PR #1 (Android) under this CI
 
-| Platform | Executor | Output | Signing | Status |
-|---|---|---|---|---|
-| Android (Compose, React Native, Flutter) | Linux Docker `cimg/android` | debug APK (artifact) | debug keystore generated by the build; no release signing in CI | automatic per path |
-| Electron Linux | Linux Docker | AppImage or directory (artifact) | none | automatic per path |
-| Electron macOS | macOS | `.app` / `.dmg` | Developer ID certificate and notarization (App Store Connect API key), in a restricted context | not configured, approval only |
-| iOS (SwiftUI, React Native iOS, Flutter iOS) | macOS | unsigned simulator build | for device or TestFlight: certificate and profile (for example fastlane match with a private repository), in a restricted context | not configured, approval only |
-
-**Rules:**
-- No signing material is ever committed.
-- No signing secrets in project environment variables: use restricted contexts.
-- **iOS builds need read access to the private `mozia-ios` repository** until it's public.
-  SwiftPM resolves it from GitHub, so that's one more read-only deploy key or context.
-- **No automated GUI tests anywhere:** no emulator, no simulator, no device farm. Native
-  acceptance is manual on the owner's devices ([CHAT_PLAN.md](CHAT_PLAN.md)).
-
-## Contract for a new example (so its CI job works)
-
-| Example | Must provide |
-|---|---|
-| Electron | `package.json` scripts `lint`, `test` and `build:linux` (output in `dist/`) |
-| React Native | `npm test`; `android/gradlew assembleDebug` |
-| Flutter | `flutter analyze`, `flutter test` and `flutter build apk --debug` pass |
-| Any Core-backed test | reads `backend/.generated/*.env` written by provisioning; never hard-coded keys |
+PR #1 (`feat/android-compose-01`) and this PR are disjoint except for `README.md`, where they
+edit different sections. When the owner approves:
+1. **Merge this PR (#3) into `main`** with a merge commit.
+   - The merge push runs `select`, then `ci-config-check` and `web-tasks-build`.
+   - The Core integration waits for approval.
+2. **Update PR #1:** merge `main` into `feat/android-compose-01` (a merge commit, not a
+   rebase, so no history rewrite) and push.
+   - Resolve the README if Git asks: keep both changes.
+   - `select` flags `android_tasks`.
+3. **Approve `approve-android-tasks-build`.**
+   - **Expected:** debug build, unit tests (5) and lint (0 errors) green.
+   - **Artifacts:** `debug-apk/mozia-tasks-android-DEBUG-build-check-<sha>.apk`, or a
+     `device` APK if the device variables are set.
+4. **Merge PR #1** after review. Its emulator acceptance (8/8 on API 36, Release 38B) stays
+   the recorded GUI evidence; CI adds the build, unit and lint proof, not emulator runs.

@@ -85,20 +85,25 @@ jobs:
           keys:
             - gradle-tasks-v1-{{ checksum "examples/android-compose/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "examples/android-compose/app/build.gradle.kts" }}
       - run:
-          name: Placeholder PUBLIC configuration for the build (nothing is contacted)
-          command: |
-            mkdir -p backend/.generated
-            printf '%s\n' MOZIA_PUBLIC_SERVER_URL=http://127.0.0.1:8080 MOZIA_PUBLIC_APP_ID=1 \
-              MOZIA_PUBLIC_CLIENT_KEY=mz_client_ci_build_placeholder MOZIA_PUBLIC_TASKS_COLLECTION_ID=1 \
-              > backend/.generated/public.env
+          name: PUBLIC app configuration (device backend if configured, else placeholders)
+          command: scripts/ci/android-public-env.sh
       - run:
           name: Debug build, JVM unit tests and lint (no emulator)
           command: cd examples/android-compose && ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
+      - run:
+          name: Collect the debug APK (debug-signed with this job's throwaway key; not a release)
+          command: |
+            mkdir -p /tmp/apk
+            cp examples/android-compose/app/build/outputs/apk/debug/app-debug.apk \
+              "/tmp/apk/mozia-tasks-android-DEBUG-$(cat /tmp/apk-mode)-${CIRCLE_SHA1:0:7}.apk"
       - save_cache:
           key: gradle-tasks-v1-{{ checksum "examples/android-compose/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "examples/android-compose/app/build.gradle.kts" }}
           paths: [~/.gradle/caches, ~/.gradle/wrapper]
       - store_test_results:
           path: examples/android-compose/app/build/test-results
+      - store_artifacts:
+          path: /tmp/apk
+          destination: debug-apk
       - store_artifacts:
           path: examples/android-compose/app/build/reports
           destination: android-tasks-reports
@@ -124,6 +129,11 @@ jobs:
       - run: scripts/ci/install-toolchain.sh node
       - run: cd examples/react-native && npm ci --no-audit --no-fund && npm test
       - run: cd examples/react-native/android && ./gradlew --no-daemon assembleDebug
+      # React Native 0.77 default output; confirm when the example exists.
+      - run: mkdir -p /tmp/apk && cp examples/react-native/android/app/build/outputs/apk/debug/app-debug.apk "/tmp/apk/mozia-react-native-DEBUG-${CIRCLE_SHA1:0:7}.apk"
+      - store_artifacts:
+          path: /tmp/apk
+          destination: debug-apk
 
   flutter-android-build:
     executor: android
@@ -132,6 +142,11 @@ jobs:
       - run: test -f examples/flutter/pubspec.yaml || { echo "examples/flutter is missing"; exit 1; }
       - run: scripts/ci/install-toolchain.sh flutter
       - run: cd examples/flutter && flutter pub get && flutter analyze && flutter test && flutter build apk --debug
+      # Flutter's default debug APK output; confirm when the example exists.
+      - run: mkdir -p /tmp/apk && cp examples/flutter/build/app/outputs/flutter-apk/app-debug.apk "/tmp/apk/mozia-flutter-DEBUG-${CIRCLE_SHA1:0:7}.apk"
+      - store_artifacts:
+          path: /tmp/apk
+          destination: debug-apk
 
   # ---- real Core: one instance per pipeline, behind approval ------------------------------
 
@@ -179,6 +194,8 @@ jobs:
     steps:
       - checkout
       - run:
+          # Compile check only: an UNSIGNED build for the iOS Simulator SDK. It produces no
+          # installable iPhone app (no IPA), boots no simulator and uses no signing material.
           name: Fail closed until the iOS examples and their signing setup exist
           command: |
             test -d examples/ios-swiftui/MoziaTasks.xcodeproj || { echo "no iOS example project yet"; exit 1; }
@@ -210,7 +227,11 @@ workflows:
         - not: << pipeline.parameters.full_matrix >>
         - << pipeline.parameters.android_tasks >>
     jobs:
-      - android-tasks-build
+      # Heavy (Android SDK / packaging): runs only after a person approves it.
+      - approve-android-tasks-build:
+          type: approval
+      - android-tasks-build:
+          requires: [approve-android-tasks-build]
 
   electron:
     when:
@@ -218,7 +239,11 @@ workflows:
         - not: << pipeline.parameters.full_matrix >>
         - << pipeline.parameters.electron >>
     jobs:
-      - electron-linux-build
+      # Heavy (Android SDK / packaging): runs only after a person approves it.
+      - approve-electron-build:
+          type: approval
+      - electron-linux-build:
+          requires: [approve-electron-build]
 
   rn-android:
     when:
@@ -226,7 +251,11 @@ workflows:
         - not: << pipeline.parameters.full_matrix >>
         - << pipeline.parameters.rn_android >>
     jobs:
-      - rn-android-build
+      # Heavy (Android SDK / packaging): runs only after a person approves it.
+      - approve-rn-android-build:
+          type: approval
+      - rn-android-build:
+          requires: [approve-rn-android-build]
 
   flutter-android:
     when:
@@ -234,7 +263,11 @@ workflows:
         - not: << pipeline.parameters.full_matrix >>
         - << pipeline.parameters.flutter_android >>
     jobs:
-      - flutter-android-build
+      # Heavy (Android SDK / packaging): runs only after a person approves it.
+      - approve-flutter-android-build:
+          type: approval
+      - flutter-android-build:
+          requires: [approve-flutter-android-build]
 
   # Real-Core checks for the changed areas: one approval, one job.
   integration:
@@ -260,11 +293,13 @@ workflows:
           type: approval
       - web-tasks-build:
           requires: [approve-full-matrix]
-      - android-tasks-build:
-          requires: [web-tasks-build]
+      # Core integration before Android: it is the more valuable signal, and the Android job
+      # fails closed until examples/android-compose exists on the branch (PR #1).
       - core-integration:
           context: mozia-core-read
-          requires: [android-tasks-build]
+          requires: [web-tasks-build]
+      - android-tasks-build:
+          requires: [core-integration]
 
   macos:
     when: << pipeline.parameters.run_macos >>
