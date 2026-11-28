@@ -1,5 +1,5 @@
-// Chat security qualification on a real Mozia Core (this branch: Core 1.1.1 RC2 1b0e3b1, PostgreSQL
-// 16, Reverb, queue worker; the baseline on PR #5 targets v1.1.0).
+// Chat security qualification on a real Mozia Core (Core 1.1.1, tag v1.1.1 = ce323e4; PostgreSQL
+// 16, Reverb, queue worker). The v1.1.0 baseline (17 / 16 / 2) is in the history of this file.
 // SECURITY TEST FIXTURE ONLY - NOT PRODUCTION READY: see backend/chat/README.md.
 //
 // Every case asserts the TARGET secure behaviour (docs/CHAT_PLAN.md, "Target contract"), never
@@ -805,7 +805,7 @@ tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\
 process.on('unhandledRejection', (e) => { console.error(`chat security: unhandled rejection: ${e?.message ?? e}`); process.exit(1); });
 
 // The registered inventory, checked so a case can never disappear unnoticed.
-// Against Core 1.1.1 RC2 (1b0e3b1): 11 findings fixed there are expected secure; F1/F2 and the
+// Against Core 1.1.1 (v1.1.1): 11 findings fixed there are expected secure; F1/F2 and the
 // app-user relation oracle (SEC-ORACLE-03) remain known residual vulnerabilities.
 const EXPECTED_INVENTORY = { secure: 28, vulnerable: 7, hypothesis: 0 };
 const inventory = cases.reduce((n, c) => ({ ...n, [c.expect]: (n[c.expect] ?? 0) + 1 }), {});

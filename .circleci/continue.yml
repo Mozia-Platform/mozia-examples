@@ -15,10 +15,10 @@ parameters:
   ci_config: { type: boolean, default: false }
   full_matrix: { type: boolean, default: false }
   run_macos: { type: boolean, default: false }
-  # QUALIFICATION PIN (branch verify/core-1.1.1-rc2-security only): Mozia Core 1.1.1 RC2,
-  # rc/core-1.1.1-rc2 = 1b0e3b1 (qualified by mozia-core pipelines #103 and #104). Not a release;
-  # main stays pinned to v1.1.0 (d0b4a8c).
-  core_sha: { type: string, default: 1b0e3b1a975f1e326e7878f793a01951ad2ecc07 }
+  # The Mozia Core release every example is qualified against: tag v1.1.1 (commit ce323e4, on
+  # Core main). Its runtime content is identical to RC2 1b0e3b1 (qualified by mozia-core #103
+  # and #104); only two release documents differ.
+  core_sha: { type: string, default: ce323e431dc5da4e70990ec60f15a5111a21e971 }
 
 executors:
   linux:

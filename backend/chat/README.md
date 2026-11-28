@@ -151,14 +151,15 @@ vulnerability (XFAIL), and 2 test hypotheses.
 **Writes:** unexpected successful writes are checked for their persisted effect. A refused
 write that was stored anyway is an ERROR.
 
-## Qualification against Core 1.1.1 RC2 (branch `verify/core-1.1.1-rc2-security`)
+## Qualification against Core 1.1.1
 
-**Target:** this branch pins CI to Mozia Core `rc/core-1.1.1-rc2` = `1b0e3b1` (`.circleci/continue.yml`
-`core_sha`). It is a qualification pin, not a release. The job log prints `mozia-core at <sha>`.
+**Target:** CI pins Mozia Core release **v1.1.1** = `ce323e4` (`.circleci/continue.yml` `core_sha`).
+It was qualified first as RC2 `1b0e3b1`, which has identical runtime content. The job log prints
+`mozia-core at <sha>`.
 
-**Expected classifications against that candidate:** 28 secure, 7 known residual vulnerabilities, 0 hypotheses.
+**Expected classifications against 1.1.1:** 28 secure, 7 known residual vulnerabilities, 0 hypotheses.
 
-| Expected now SECURE (fixed in 1.1.1 RC2) | Still a known vulnerability (XFAIL) |
+| Expected now SECURE (fixed in 1.1.1) | Still a known vulnerability (XFAIL) |
 |---|---|
 | SEC-ACL-01..04 (F4), SEC-RATE-01/02 (F5), RT-DEDUP-01 (N3), SEC-ORACLE-01/02 (F6), SEC-INJECT-01 (F6 relation readability), SEC-PUBKEY-01 (N1) | SEC-SENDER-01/02 (F2), SEC-REVOKE-02..05 (F1), SEC-ORACLE-03 (app-user relation oracle) |
 
