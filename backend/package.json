@@ -5,7 +5,8 @@
   "type": "module",
   "engines": { "node": ">=18" },
   "scripts": {
-    "provision": "node setup/provision.mjs"
+    "provision": "node setup/provision.mjs",
+    "provision:chat": "node chat/provision.mjs"
   },
   "dependencies": {
     "@mozia/js": "0.3.0",

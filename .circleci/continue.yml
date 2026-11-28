@@ -7,6 +7,8 @@ parameters:
   android_tasks: { type: boolean, default: false }
   backend: { type: boolean, default: false }
   realtime: { type: boolean, default: false }
+  # Chat security qualification (backend/chat): runs inside core-integration, after approval.
+  chat: { type: boolean, default: false }
   electron: { type: boolean, default: false }
   rn_android: { type: boolean, default: false }
   flutter_android: { type: boolean, default: false }
@@ -175,6 +177,7 @@ jobs:
       RUN_BACKEND: << pipeline.parameters.backend >>
       RUN_WEB: << pipeline.parameters.web_tasks >>
       RUN_REALTIME: << pipeline.parameters.realtime >>
+      RUN_CHAT: << pipeline.parameters.chat >>
     steps:
       - checkout
       - run:
@@ -296,6 +299,7 @@ workflows:
             - << pipeline.parameters.backend >>
             - << pipeline.parameters.web_tasks >>
             - << pipeline.parameters.realtime >>
+            - << pipeline.parameters.chat >>
     jobs:
       - approve-core-integration:
           type: approval

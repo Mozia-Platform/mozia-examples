@@ -1,10 +1,58 @@
-# Mozia Chat: Electron and React Native plan (not implemented yet)
+# Mozia Chat: Electron and React Native plan (not implemented; NOT production ready)
 
 **First cross-device example:** Electron on a Mac and React Native on a physical phone, both
 signed in to the **same** Mozia Core, exchanging messages in real time.
 
-What Core v1.1.0 and the SDKs can and cannot do for chat is in [REALTIME.md](REALTIME.md) and
-[TEMPLATES.md](TEMPLATES.md). This plan uses only what's listed there as supported.
+## Security status (read first)
+
+**Chat cannot be built securely on Mozia Core v1.1.0.** No Chat app is implemented in this
+repository, and the secure-chat release gate is **CLOSED**.
+
+**What v1.1.0 enforces:**
+- **Read isolation:** a record is readable only through its own ACL, over REST, queries,
+  includes and realtime. Outsiders don't see a conversation or its messages.
+- **Writes:** only a message's ACL write holders can edit or delete it.
+- **Membership admin:** only a conversation's creator can change its ACL, i.e. its membership.
+- **Logout** revokes the token and its live subscriptions.
+
+**What v1.1.0 does NOT enforce** (tracked in mozia-core#28; severities from Release 38D.0):
+
+| Finding | Severity | What happens on v1.1.0 |
+|---|---|---|
+| F3 message injection | High | any app user who may create messages can post into any conversation and grant its members read access; members receive it live |
+| F2 sender identity | High | readers never see a Core-assigned sender; `sender_id` is client data and can name anyone |
+| F1 revocation | High | a removed member keeps reading every earlier message the conversation's creator cannot re-scope (others' messages and their own), and receives live updates of them; a member added later sees only messages whose creators re-scoped them |
+| F4 ACL without `read` | High | an app-user ACL with only `write`, with `read: null` or only `field_access`, or updated to `null`, is readable by every app user |
+| F5 shared rate limit | Medium | 120 requests per minute per app, shared by all users |
+| F6 identifier disclosure | Low | an invalid update (422 vs 404) and relation errors reveal whether record and app-user ids exist |
+| N1 public-key metadata | Medium | a public key reading a record without a `read` grant also sees its owner id and ACL |
+| N3 realtime suppression | Medium, hypothesis | two updates in one second may suppress the second event, including `record.removed` |
+
+**Runtime evidence:** these come from source review (Release 38D.0) until the CircleCI suite
+`backend/chat/security.mjs` runs. That suite is a **security test fixture, not a chat
+template**; see [backend/chat/README.md](../backend/chat/README.md). It asserts the target
+contract below and reports each finding as XFAIL (a known vulnerability reproduced), XPASS
+(no longer reproduces; review), PASS, FAIL or INCONCLUSIVE. Its latest result, once approved
+and run, is the `core-integration` artifact `chat/security-findings.md`.
+
+## Target security contract (approved product policies; NOT v1.1.0 behaviour)
+
+1. Current authorized members may read the complete conversation history.
+2. Removed members immediately lose server-side access to historical and future messages,
+   including messages they authored.
+3. Existing messages remain stored after membership removal.
+4. The authenticated sender identity comes from Core, not from client-controlled fields.
+5. Sending messages and administering membership are separate permissions.
+6. Membership administration is creator-only at first, extensible to administrative roles.
+7. Inherited child permissions must not bypass the parent's policy through permissive ACLs
+   or creator ownership.
+8. Public access requires an explicit public-read grant.
+9. Invalid ACL input fails closed.
+10. REST, query, includes and realtime enforce equivalent access rules.
+
+These need Core changes (proposed for a Core 1.2.0, not implemented; see "Target
+architecture"). The Electron and React Native apps below wait for them, or ship only as a
+clearly labelled private prototype on v1.1.0 if the owner decides so.
 
 ## Scope
 
@@ -12,40 +60,46 @@ What Core v1.1.0 and the SDKs can and cannot do for chat is in [REALTIME.md](REA
 |---|---|---|
 | Sign up, log in, log out | in scope | `auth.signup` / `login` / `logout`; sessions revoked on logout |
 | Conversations | in scope | collection `conversations`; members recorded on the conversation |
-| Membership enforcement | in scope | record ACLs naming the members' app-user ids (see "Data model") |
+| Membership enforcement | **target, needs Core 1.2.0** | v1.1.0 enforces reads only (record ACLs); writes, revocation and the sender are not enforced (above) |
 | Send and persist messages | in scope | collection `messages` (`conversation_id`, `body`), created by the sender |
 | Message history | in scope | `records.query` filtered by `conversation_id`, newest first, cursor pagination |
 | Realtime incoming messages | in scope, **Beta** | live query on `messages` per conversation; Reverb and a queue worker required |
 | Reconnection | in scope | the SDK reconnects; the app **re-queries history** after each `onReady` (no replay in Core 1.1) |
+| Duplicate-safe rendering | in scope | timeline keyed by record id; a client folds only its own retries (`backend/chat/lib/timeline.mjs`). Core has no idempotency key. |
 | Secure token storage | in scope | Electron `safeStorage` (main process); React Native `react-native-keychain` 10.0.0 |
 | Typing indicators, online presence | **not in scope** | Reverb client events are off and there are no presence channels. Typing as records works only at toy scale (rate limit). Needs a Core change. |
 | Read receipts, delivery acknowledgements | **not in scope yet** | read receipts and unread counts are feasible app-side as "last read" records. **Delivery guarantees need Core changes** (best effort, at-most-once realtime). |
 | Attachments | later | files API with ACLs, from JS, React Native and Flutter only: the iOS and Android SDKs upload without an ACL, so only the uploader can read the file |
 | Offline sync | **not in scope** | no offline queue in the SDKs; the app re-queries on reconnect |
 
-## Data model (`backend/templates/chat/`, to be verified against Core in CI)
+## Data model on v1.1.0 (what the security fixture measures; not a template)
 
-- **`conversations`:** `title` (string, required), `member_ids` (array of app-user ids).
-  - **ACL at create:** `read`/`write` for the listed members.
-  - **App-user permissions:** create, read, update.
-- **`messages`:** `conversation_id` (integer, required), `body` (text, required).
-  - **ACL at create:** `read` for the conversation's members, `write` for the sender only.
-  - **App-user permissions:** create, read.
-  - No update or delete in the first slice.
-**Verified constraints of Core v1.1.0** (code review, [REALTIME.md](REALTIME.md) §5; to be
-re-proven by the chat CI suite):
-- **Adding members:** only the conversation's **creator** can change its ACL.
-- **No inheritance:** ACLs are per record. **Members added later can't read earlier
-  messages, and removed members keep reading them.** The first slice therefore fixes
-  membership at creation.
-- **Unverifiable sender:** `created_by` is returned only to a record's creator, so a
-  message's sender field is **set by the client and can't be verified** by other members.
-  The UI must not present it as authenticated. A Core change is needed for a verified sender.
-- **Delivery to members:** a member's live query delivers only messages whose ACL lets that
-  member read them (per-delivery check).
-- **Rate limit:** about 120 requests per minute **per app, shared by all users**, and every
-  live subscription heartbeats once a minute. Fine for a two-device demo; a real chat needs a
-  higher limit.
+- **`conversations`:** `title` (string, required), `member_ids` (array; display only).
+  - **ACL at create:** `read` for the members, `write` for the creator.
+- **`messages`:** `conversation_id` (relation to `conversations`), `body` (text, required),
+  `client_msg_id` (string), `sender_id` (relation to `app_users`, client-set).
+  - **ACL at create:** `read` for the members at send time, `write` for the sender.
+- **Removal as far as a v1.1.0 client can go:** the creator rewrites the conversation's ACL
+  and the ACLs of **their own** messages. Nobody can re-scope other members' messages.
+
+## Target architecture (PROPOSED for Core 1.2.0; not implemented, needs an ADR)
+
+The direction from Release 38D.0: generic, opt-in collection policies, no chat-specific code.
+- **Parent-derived access:** a child (message) is readable and creatable only when the
+  parent (conversation) allows it.
+- **Server-assigned author:** an author visible to readers, including realtime.
+
+A single `inherit_from` setting is **not** enough by itself. The design must also separate:
+- membership read, message create and membership administration;
+- authorization on child create **and** relation changes;
+- evaluation against **current** membership at query and realtime dispatch time;
+- whether child creator and ACL grants are ignored under inheritance (policy 7);
+- parent deletion, cross-app references and cycles;
+- indexes;
+- compatibility for existing records;
+- explicit public semantics.
+
+These concerns are tracked for the Core ADR in the Release 38D.1a report.
 
 ## Electron (`examples/electron-chat/`)
 
@@ -105,8 +159,9 @@ re-proven by the chat CI suite):
    app or through the SDK.
 7. **Logout:** Alice logs out. Her old token is refused, and she receives nothing afterwards.
 
-**Automated checks** (CircleCI, no GUI): the chat contract as a Node suite against a real Core
-with Reverb, like `backend/realtime/smoke.mjs`, run in `core-integration`.
+**Automated checks** (CircleCI, no GUI): `backend/chat/security.mjs`, the security
+qualification suite against a real Core with PostgreSQL 16, Reverb and a queue worker, run in
+`core-integration` after approval. It qualifies the backend contract; it does not test the apps.
 
 ## Physical-device testing (owner, manual)
 

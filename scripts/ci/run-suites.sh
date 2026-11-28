@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the suites selected by RUN_BACKEND / RUN_WEB / RUN_REALTIME against the Core that
+# Runs the suites selected by RUN_BACKEND / RUN_WEB / RUN_REALTIME / RUN_CHAT against the Core that
 # with-core.sh started and provisioned. Every suite runs; the step fails if any failed.
 set -uo pipefail
 failed=0
@@ -15,5 +15,10 @@ if [ "${RUN_WEB:-false}" = true ]; then
 fi
 if [ "${RUN_REALTIME:-false}" = true ]; then
   run "realtime smoke (Reverb, @mozia/js)" node backend/realtime/smoke.mjs
+fi
+# Last: it paces itself under the per-app request limit and exhausts two rate-test apps.
+# A green result means the baseline reproduced as documented, NOT that chat is secure.
+if [ "${RUN_CHAT:-false}" = true ]; then
+  run "chat SECURITY QUALIFICATION (baseline with known vulnerabilities; NOT a release gate)" node backend/chat/security.mjs
 fi
 exit "$failed"

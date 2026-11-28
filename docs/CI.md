@@ -27,7 +27,7 @@
 | `examples/electron-chat/` | `electron` → approval → `electron-linux-build` | after **approval** |
 | `examples/react-native/` | `rn-android` → approval → `rn-android-build` | after **approval** |
 | `examples/flutter/` | `flutter-android` → approval → `flutter-android-build` | after **approval** |
-| `backend/`, `examples/javascript-web/`, `backend/realtime/` | `integration` → `approve-core-integration` → `core-integration` | after **approval** |
+| `backend/`, `examples/javascript-web/`, `backend/realtime/`, `backend/chat/` | `integration` → `approve-core-integration` → `core-integration` | after **approval** |
 | API trigger `full_matrix=true` | `full-matrix` → approval → web build → Core integration → Android build (serialized) | after **approval** |
 | API trigger `run_macos=true` | `macos` → `approve-macos` → `macos-builds` | after **approval**; never selected by a push |
 
@@ -47,7 +47,19 @@
 It then runs only the selected suites:
 - `backend/setup/verify.mjs`;
 - the JavaScript example's Playwright acceptance (headless Chromium);
-- `backend/realtime/smoke.mjs` ([REALTIME.md](REALTIME.md)).
+- `backend/realtime/smoke.mjs` ([REALTIME.md](REALTIME.md));
+- `backend/chat/security.mjs`, the **chat security qualification**, when `backend/chat/`,
+  `backend/package*.json` or `scripts/ci/` changed. It provisions its own apps
+  (`npm run -s provision:chat`, a security test fixture), runs last, and writes
+  `test-results/chat/` (`junit.xml`, `security-findings.json`, `security-findings.md`).
+  - **A green result means "the baseline reproduced as documented", not "chat is secure".**
+  - Known vulnerabilities appear as XFAIL, shown as skipped in JUnit with the finding id.
+  - The job fails on any FAIL (unexpected result or harness error) or XPASS (a documented
+    vulnerability stopped reproducing, so its marker needs review).
+  - The secure-chat release gate stays CLOSED while any vulnerability reproduces.
+  - **Pacing:** the suite keeps itself under Core's 120 requests per minute per app,
+    because the budget is shared by all users (finding F5). It adds about 3–5 minutes to the
+    job. Estimate: **about 30–50 credits** on top of the Tasks suites (not measured yet).
 
 **Redis** isn't started: Core 1.1 with `REVERB_SCALING_ENABLED=false` and a database queue
 doesn't need it.
