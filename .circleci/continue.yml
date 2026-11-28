@@ -81,9 +81,27 @@ jobs:
       - run:
           name: Fail closed without the example
           command: test -f examples/android-compose/settings.gradle.kts || { echo "examples/android-compose is missing"; exit 1; }
+      # The image defaults to JDK 21. AGP 8.2.0 (the toolchain this example shares with the
+      # Mozia Android SDK) fails in JdkImageTransform/jlink on JDK 21; the example was qualified
+      # on JDK 17, which the image also installs.
+      - run:
+          name: Use JDK 17 for this job (the image default is 21)
+          command: |
+            JDK17=/usr/lib/jvm/java-1.17.0-openjdk-amd64
+            [ -x "$JDK17/bin/java" ] || { echo "JDK 17 not found at $JDK17"; ls /usr/lib/jvm; exit 1; }
+            echo "export JAVA_HOME=$JDK17" >> "$BASH_ENV"
+            echo 'export PATH="$JAVA_HOME/bin:$PATH"' >> "$BASH_ENV"
+      # Cache key carries the JDK so transforms built under another JDK are never restored.
       - restore_cache:
           keys:
-            - gradle-tasks-v1-{{ checksum "examples/android-compose/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "examples/android-compose/app/build.gradle.kts" }}
+            - gradle-tasks-v2-jdk17-{{ checksum "examples/android-compose/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "examples/android-compose/app/build.gradle.kts" }}
+      - run:
+          name: Toolchain diagnostics (fails unless Gradle runs on JDK 17)
+          command: |
+            java -version
+            echo "JAVA_HOME=$JAVA_HOME"
+            cd examples/android-compose && ./gradlew --no-daemon --version | tee /tmp/gradle-version.txt
+            grep -Eq '^(JVM|Launcher JVM|Daemon JVM):[[:space:]]+17\.' /tmp/gradle-version.txt || { echo "Gradle is not running on JDK 17"; exit 1; }
       - run:
           name: PUBLIC app configuration (device backend if configured, else placeholders)
           command: scripts/ci/android-public-env.sh
@@ -97,7 +115,7 @@ jobs:
             cp examples/android-compose/app/build/outputs/apk/debug/app-debug.apk \
               "/tmp/apk/mozia-tasks-android-DEBUG-$(cat /tmp/apk-mode)-${CIRCLE_SHA1:0:7}.apk"
       - save_cache:
-          key: gradle-tasks-v1-{{ checksum "examples/android-compose/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "examples/android-compose/app/build.gradle.kts" }}
+          key: gradle-tasks-v2-jdk17-{{ checksum "examples/android-compose/gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "examples/android-compose/app/build.gradle.kts" }}
           paths: [~/.gradle/caches, ~/.gradle/wrapper]
       - store_test_results:
           path: examples/android-compose/app/build/test-results
