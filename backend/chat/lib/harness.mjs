@@ -60,7 +60,9 @@ export async function headroom(appId, n) {
   }
 }
 
-// The published SDK calls the global fetch; wrapping it paces SDK traffic as well.
+// The published SDK calls the global fetch; wrapping it paces SDK traffic as well. The SDK
+// starts its timeout before calling fetch, so its client needs a timeout longer than the
+// longest pacing wait (one window).
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   await pace(typeof input === 'string' ? input : input.url);
@@ -85,7 +87,9 @@ export async function api(app, { method = 'GET', path, token, body, key = app.cl
   }
   const url = `${app.serverURL}/api/apps/${app.id}${path}`;
   for (let attempt = 0; ; attempt++) {
-    const res = await globalThis.fetch(url, { method, headers: h, body: payload, signal: AbortSignal.timeout(20000) });
+    // Pace first, then start the timeout: a pacing wait must not count against the request.
+    await pace(url);
+    const res = await realFetch(url, { method, headers: h, body: payload, signal: AbortSignal.timeout(20000) });
     const retryAfter = Number(res.headers.get('Retry-After') ?? 0);
     if (res.status === 429 && retry429 && attempt < 3) {
       throttleStats.retried429++;
@@ -181,11 +185,15 @@ export async function observe(app, token, collection, where, rt) {
     events.push({ event, id: payload?.record?.id, payload });
   });
   const ok = await Promise.race([readyP, sleep(20000).then(() => false)]);
-  // Core expects a heartbeat about once a minute; the suite can outlive one.
+  // Core drops a connection after 120 s without a heartbeat. Every 30 s, so even a full pacing
+  // wait (up to 60 s) keeps the connection alive.
   const beat = setInterval(() => {
     api(app, { method: 'POST', path: '/realtime/heartbeat', token, headers: { 'X-Connection-Id': connectionId } }).catch(() => {});
-  }, 50_000);
+  }, 30_000);
+  let stopped = false;
   const stop = async () => {
+    if (stopped) return;
+    stopped = true;
     clearInterval(beat);
     ch.unbind_all();
     client.unsubscribe(channel);

@@ -92,7 +92,8 @@ const newestFirst = (items) => items.every((r, i) => i === 0 || String(items[i -
 
 /** A published-SDK live query (@mozia/js 0.3.0) that collects onEnter/onUpdate records. */
 const sdk = new Mozia({
-  serverURL: A.serverURL, appKey: A.clientKey, timeoutMs: 15000,
+  // Longer than one pacing window: the SDK's timeout starts before the paced fetch.
+  serverURL: A.serverURL, appKey: A.clientKey, timeoutMs: 90000,
   reverbKey: rt.key, reverbHost: rt.host, reverbPort: rt.port, reverbSecure: false,
 });
 async function sdkListen(user, convId, sink) {
@@ -415,7 +416,7 @@ const revokeFixture = memo(async () => {
   const f = { c, mA: await sendMessage(alice, c, all), mB: await sendMessage(bob, c, all), mD: await sendMessage(dave, c, all) };
   f.bobObs = await observe(A, bob.token, 'messages', { conversation_id: c }, rt);
   f.aliceObs = await observe(A, alice.token, 'messages', { conversation_id: c }, rt);
-  globalCleanup.push(f.bobObs.stop, f.aliceObs.stop);
+  globalCleanup.push(f.bobObs.stop, f.aliceObs.stop); // also stopped by SEC-REVOKE-04, their last user
   const remaining = { read: { app_users: [alice.id, dave.id] }, write: { app_users: [alice.id] } };
   must(await api(A, { method: 'PUT', path: recPath(col.conversations, c), token: alice.token, body: { data: { member_ids: [alice.id, dave.id] }, acl: remaining } }), 200, 'remove Bob from the conversation');
   must(await api(A, { method: 'PUT', path: recPath(col.messages, f.mA.id), token: alice.token, body: { acl: remaining } }), 200, 'Alice re-scopes her own message');
@@ -445,6 +446,10 @@ tcase('SEC-REVOKE-03', 'finding', 'After removal: the removed member\'s own mess
 
 tcase('SEC-REVOKE-04', 'finding', 'After removal: the removed member receives no realtime events from the conversation', { expect: 'vulnerable', finding: 'F1', severity: 'High' }, async (ctx) => {
   const f = await revokeFixture();
+  // Last user of the fixture's subscriptions: close them here, so no long-lived heartbeats
+  // overlap later subscribes (Core updates its subscription registry without a lock).
+  ctx.defer(f.bobObs.stop);
+  ctx.defer(f.aliceObs.stop);
   must(await api(A, { method: 'PATCH', path: recPath(col.messages, f.mD.id), token: dave.token, body: { data: { body: `edited ${unique()}` } } }), 200, 'Dave edits his earlier message');
   await barrier(() => f.aliceObs.has('record.updated', f.mD.id), 'a remaining member received the update');
   ctx.evidence.removedMemberReceived = f.bobObs.events.filter((x) => x.id === f.mD.id).map((x) => x.event);
