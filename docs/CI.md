@@ -1,8 +1,7 @@
 # CI policy and build matrix
 
-**Status:** configuration prepared and validated with `circleci config validate`. **No
-CircleCI run has happened yet:** the project isn't connected (see "Owner setup and first
-run").
+**Status:** connected and running. The first Core integration passed **20/20**
+(pipeline #2, `e90930e`): backend contract 3/3, web acceptance 9/9, realtime 8/8.
 
 **Owner rule:** all automated builds and tests run on **CircleCI only**:
 - never on a developer Mac;
@@ -150,23 +149,28 @@ The four public values:
      creator in realtime snapshots ([REALTIME.md](REALTIME.md) §1.7). Download the JUnit
      report and the redacted logs, and file the result in mozia-core.
 
-## Cost estimates (credits; replace with measured values after the first run)
+## Costs (credits)
 
-Measured on this organisation's other projects:
-- a medium Docker job is about 10 credits per minute;
-- the Android SDK `checks` workflow cost 113–119 credits per run;
-- an iOS `m4pro.medium` run cost about 722.
+**Measured** on this project, from CircleCI Insights, pipelines #1–#6 (2026-11-28):
+
+| Job | Measured | Trigger |
+|---|---|---|
+| `select` (small) | **1** per push | automatic |
+| `ci-config-check` (small) | **1–2** | automatic |
+| `web-tasks-build` (medium) | **2** | automatic |
+| `core-integration` (Core v1.1.0 + PostgreSQL 16 + Reverb + worker; 3 suites, 20 tests) | **15–18** per run (about 90 s; the first run on a cold Composer cache cost 18) | approval |
+| `android-tasks-build` (large; debug build, 5 unit tests, lint) | **61** on a cold Gradle cache (181 s, pipeline #6). A run that failed on the image's default JDK 21 cost 44. | approval |
+
+A typical push that only touches the web or backend paths costs **about 4–5**, plus about
+15–18 if Core integration is approved. A warm-cache Android run isn't measured yet.
+
+**Not measured yet** (estimates, from this organisation's other projects):
 
 | Job | Estimate | Trigger |
 |---|---|---|
-| `select` (small) | about 1–3 per push | automatic |
-| `ci-config-check` (small) | about 1 | automatic |
-| `web-tasks-build` | about 10–20 | automatic |
-| `android-tasks-build` (large) | about 80–150 (lower with a warm cache) | approval |
-| `core-integration` (all three suites) | about 80–120 | approval |
 | Electron / React Native / Flutter Android builds | about 30 / 100–150 / 100–150 | approval |
-| Full Linux matrix (today's examples) | about 200–300 | API trigger plus approval |
-| `macos-builds` (`m4pro.medium`) | about 500–800 | API trigger plus approval |
+| Full Linux matrix | about 80–100 (from the measured jobs; mostly the Android build) | API trigger plus approval |
+| `macos-builds` (`m4pro.medium`) | about 500–800 (an iOS run on another project cost about 722) | API trigger plus approval |
 
 ## Pinned toolchain
 
@@ -174,28 +178,31 @@ Measured on this organisation's other projects:
 |---|---|
 | Base | `cimg/base:2026.11-24.04` (Ubuntu 24.04) |
 | PostgreSQL | `cimg/postgres:16.16` |
-| Android | `cimg/android:2026.11.4` |
+| Android | `cimg/android:2026.11.4`, switched to its JDK 17 (the image default, 21, fails AGP 8.2's JDK image transform) |
 | PHP | 8.3 (Ubuntu packages) with Composer 2.11.2 (checksum-verified) |
 | Node.js | 22.23.4 (checksum-verified) |
 | Flutter | 3.44.0 (git tag) |
 | Playwright | `@playwright/test` 1.65.1 (lockfile) |
 | Xcode | 16.4.0 (macOS, approval only) |
 
-The image tags were confirmed on Docker Hub. The first run proves they work.
+The image tags were confirmed on Docker Hub. The base, PostgreSQL, PHP, Node.js, Playwright
+and Android entries are proven by runs; Flutter and Xcode are not yet.
 
 ## Known limitations
 
-- **No run yet:** nothing here is proven until the first CircleCI execution.
 - **No GUI tests:** no emulator, simulator or device farm, so native GUI behaviour is
   verified manually on devices.
 - **Scaffolds:** React Native, Flutter and Electron jobs are scaffolds. They fail closed
   until those examples exist, and their APK paths are tool defaults to confirm then.
-- **Android needs PR #1:** `android-tasks-build` fails closed on a branch without
-  `examples/android-compose` (see below).
 - **No iOS app files:** the macOS job yields no installable artifact (see above), and iOS
   builds will need read access to `mozia-ios` while it's private.
 
 ## Qualifying PR #1 (Android) under this CI
+
+**Done (2026-11-28):** pipeline #6 at `fd39875` ran Gradle on JDK 17; debug build, unit tests
+5/5 and lint (0 errors) passed; artifact
+`debug-apk/mozia-tasks-android-DEBUG-build-check-fd39875.apk`. PR #1 merged as `235a2e0`.
+The steps that were followed:
 
 PR #1 (`feat/android-compose-01`) and this PR are disjoint except for `README.md`, where they
 edit different sections. When the owner approves:
