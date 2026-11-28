@@ -21,7 +21,7 @@ The backend for every row is Mozia Core v1.1.0.
 | Timeout code | `TIMEOUT` (with `timeoutMs`) | `TIMEOUT` (with `timeoutMs`) | none | none | none |
 | Code from the HTTP status when Core sends none | yes | yes | no | yes | no |
 | Realtime (Beta) | `livequery.subscribe` | `useLiveQueryState`, `livequery.subscribe` | `livequery.subscribe` | live-query subscribe with callbacks | `livequery.subscribe` |
-| Tasks contract | **verified here** (12/12, browser) | planned | planned | planned | planned |
+| Tasks contract | **verified here** (browser, 9 tests) | planned | planned | planned | **verified here** (API 36 emulator, 8 tests) |
 
 ## Notes for every example
 

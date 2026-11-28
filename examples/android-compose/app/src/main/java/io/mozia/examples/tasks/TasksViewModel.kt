@@ -1,0 +1,195 @@
+package io.mozia.examples.tasks
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.mozia.sdk.LoginParams
+import io.mozia.sdk.Mozia
+import io.mozia.sdk.MoziaConfig
+import io.mozia.sdk.MoziaRecord
+import io.mozia.sdk.QueryParams
+import io.mozia.sdk.SignupParams
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class Task(val id: Long, val title: String, val done: Boolean)
+
+enum class Phase { Restoring, RestoreFailed, SignedOut, SignedIn }
+
+data class UiState(
+    val phase: Phase = Phase.Restoring,
+    val email: String? = null,
+    val tasks: List<Task> = emptyList(),
+    val loadingTasks: Boolean = false,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val notice: String? = null,
+)
+
+/**
+ * All Mozia calls go through the published Android SDK (io.github.mozia-platform:mozia-android).
+ * The signed-in client lives only here and in the encrypted [SessionStore].
+ */
+class TasksViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as MoziaTasksApp
+    private val env = app.environment
+    private val store = app.sessionStore
+    private val anonymous = Mozia(MoziaConfig(serverURL = env.serverURL, appKey = env.appKey))
+    private var client: Mozia? = null
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    init {
+        restore()
+    }
+
+    // ---- session -----------------------------------------------------------------------
+
+    /** Checks a stored session with `auth.me`. A revoked or expired one returns to sign-in. */
+    fun restore() {
+        val token = store.read()
+        if (token == null) {
+            _state.update { it.copy(phase = Phase.SignedOut) }
+            return
+        }
+        _state.update { it.copy(phase = Phase.Restoring, error = null) }
+        viewModelScope.launch {
+            val session = anonymous.withSession(token)
+            try {
+                val me = session.auth.me(env.appId)
+                signedIn(session, me.data.user.email)
+            } catch (e: Exception) {
+                if (isUnauthenticated(e)) {
+                    signedOut("Your session has ended. Please log in again.")
+                    _state.update { it.copy(error = describeError(e)) }
+                } else {
+                    // Keep the token: the server may just be unreachable right now.
+                    _state.update { it.copy(phase = Phase.RestoreFailed, error = describeError(e)) }
+                }
+            }
+        }
+    }
+
+    fun login(email: String, password: String) = operation {
+        val auth = anonymous.auth.login(env.appId, LoginParams(email = email.trim(), password = password))
+        store.save(auth.data.sessionToken)
+        signedIn(anonymous.withSession(auth.data.sessionToken), auth.data.user.email)
+    }
+
+    fun signUp(name: String, email: String, password: String, confirmation: String) = operation {
+        val auth = anonymous.auth.signup(
+            env.appId,
+            SignupParams(
+                name = name.trim().ifEmpty { email.trim() },
+                email = email.trim(),
+                password = password,
+                passwordConfirmation = confirmation,
+            ),
+        )
+        store.save(auth.data.sessionToken)
+        signedIn(anonymous.withSession(auth.data.sessionToken), auth.data.user.email)
+    }
+
+    /** Revokes the session on the server, then always forgets it locally. */
+    fun logout() {
+        val current = client ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
+            val revoked = try {
+                current.auth.logout(env.appId); true
+            } catch (_: Exception) {
+                false
+            }
+            signedOut(if (revoked) "You are logged out." else "Logged out on this device; the server could not revoke the session.")
+        }
+    }
+
+    /** Forgets a stored session that could not be checked, to sign in with another account. */
+    fun forgetSession() = signedOut(null)
+
+    private suspend fun signedIn(session: Mozia, email: String?) {
+        client = session
+        _state.update { UiState(phase = Phase.SignedIn, email = email) }
+        loadTasks()
+    }
+
+    private fun signedOut(notice: String?) {
+        store.clear()
+        client = null
+        _state.update { UiState(phase = Phase.SignedOut, notice = notice) }
+    }
+
+    // ---- tasks -------------------------------------------------------------------------
+
+    fun refresh() = operation { loadTasks() }
+
+    fun add(rawTitle: String) {
+        val title = validTitle(rawTitle) ?: return invalid("A task needs a title.")
+        operation {
+            val made = signedInClient().records.create(env.appId, env.tasksCollectionId, mapOf("title" to title, "done" to false))
+            _state.update { it.copy(tasks = listOf(made.data.toTask()) + it.tasks) }
+        }
+    }
+
+    fun setDone(task: Task, done: Boolean) = update(task, mapOf("done" to done))
+
+    fun rename(task: Task, rawTitle: String) {
+        val title = validTitle(rawTitle) ?: return invalid("A task needs a title.")
+        update(task, mapOf("title" to title))
+    }
+
+    fun delete(task: Task) = operation {
+        signedInClient().records.delete(env.appId, env.tasksCollectionId, task.id)
+        _state.update { s -> s.copy(tasks = s.tasks.filterNot { it.id == task.id }) }
+    }
+
+    fun dismissError() = _state.update { it.copy(error = null) }
+
+    private fun update(task: Task, changes: Map<String, Any?>) = operation {
+        val saved = signedInClient().records.patch(env.appId, env.tasksCollectionId, task.id, changes).data.toTask()
+        _state.update { s -> s.copy(tasks = s.tasks.map { if (it.id == saved.id) saved else it }) }
+    }
+
+    private suspend fun loadTasks() {
+        _state.update { it.copy(loadingTasks = true) }
+        try {
+            // Newest first is Core's default order.
+            val page = signedInClient().records.query(env.appId, env.tasksCollectionId, QueryParams(limit = 100))
+            _state.update { it.copy(tasks = page.data.map { r -> r.toTask() }) }
+        } finally {
+            _state.update { it.copy(loadingTasks = false) }
+        }
+    }
+
+    // ---- plumbing ------------------------------------------------------------------------
+
+    /** Runs one request while the UI is busy; errors become a message, a 401 ends the session. */
+    private fun operation(block: suspend () -> Unit) {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null, notice = null) }
+            try {
+                block()
+            } catch (e: Exception) {
+                if (client != null && isUnauthenticated(e)) signedOut("Your session has ended. Please log in again.")
+                _state.update { it.copy(error = describeError(e)) }
+            } finally {
+                _state.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    private fun invalid(message: String) = _state.update { it.copy(error = message, notice = null) }
+
+    private fun signedInClient(): Mozia = client ?: error("not signed in")
+
+    private fun MoziaRecord.toTask() = Task(
+        id = id,
+        title = data["title"] as? String ?: "",
+        done = data["done"] as? Boolean ?: false,
+    )
+}
