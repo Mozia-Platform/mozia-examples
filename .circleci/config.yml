@@ -1,0 +1,55 @@
+# Setup pipeline (CircleCI dynamic configuration). It runs ONE small job that reads which paths
+# a push changed and continues with .circleci/continue.yml, passing a flag per affected area.
+# Nothing else runs here.
+#
+# Execution policy (docs/CI.md):
+# - Pushes run only the cheap, unauthenticated jobs for the paths they touch: builds, unit
+#   tests and lint. Docs-only pushes run nothing.
+# - Jobs that need a real Mozia Core (integration, realtime) wait behind a manual approval.
+# - The full matrix runs only when triggered through the API with full_matrix=true, and again
+#   behind an approval.
+# - macOS jobs run only when triggered with run_macos=true, behind their own approval.
+# - No scheduled pipelines, and no emulators or simulators anywhere.
+#
+# Requires the project setting "Enable dynamic config using setup workflows".
+version: 2.1
+setup: true
+
+parameters:
+  full_matrix:
+    type: boolean
+    default: false
+  run_macos:
+    type: boolean
+    default: false
+
+jobs:
+  select:
+    docker:
+      - image: cimg/base:2026.11-24.04
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Choose the jobs for the paths this push changed
+          command: |
+            scripts/ci/select-jobs.sh \
+              "<< pipeline.parameters.full_matrix >>" "<< pipeline.parameters.run_macos >>" > /tmp/parameters.json
+            cat /tmp/parameters.json
+      - run:
+          name: Continue with .circleci/continue.yml (nothing selected = the pipeline ends here)
+          command: |
+            if [ "$(jq -r '[.[]] | any' /tmp/parameters.json)" != "true" ]; then
+              echo "No example, backend or CI path changed: no further jobs."
+              exit 0
+            fi
+            jq -n --rawfile config .circleci/continue.yml --slurpfile params /tmp/parameters.json \
+              --arg key "$CIRCLE_CONTINUATION_KEY" \
+              '{"continuation-key": $key, "configuration": $config, "parameters": $params[0]}' > /tmp/continue.json
+            curl -fsS -X POST -H "Content-Type: application/json" --data @/tmp/continue.json \
+              https://circleci.com/api/v2/pipeline/continue
+
+workflows:
+  setup:
+    jobs:
+      - select
