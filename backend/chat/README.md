@@ -151,6 +151,36 @@ vulnerability (XFAIL), and 2 test hypotheses.
 **Writes:** unexpected successful writes are checked for their persisted effect. A refused
 write that was stored anyway is an ERROR.
 
+## Qualification against Core 1.1.1 RC2 (branch `verify/core-1.1.1-rc2-security`)
+
+**Target:** this branch pins CI to Mozia Core `rc/core-1.1.1-rc2` = `1b0e3b1` (`.circleci/continue.yml`
+`core_sha`). It is a qualification pin, not a release. The job log prints `mozia-core at <sha>`.
+
+**Expected classifications against that candidate:** 28 secure, 7 known residual vulnerabilities, 0 hypotheses.
+
+| Expected now SECURE (fixed in 1.1.1 RC2) | Still a known vulnerability (XFAIL) |
+|---|---|
+| SEC-ACL-01..04 (F4), SEC-RATE-01/02 (F5), RT-DEDUP-01 (N3), SEC-ORACLE-01/02 (F6), SEC-INJECT-01 (F6 relation readability), SEC-PUBKEY-01 (N1) | SEC-SENDER-01/02 (F2), SEC-REVOKE-02..05 (F1), SEC-ORACLE-03 (app-user relation oracle) |
+
+**SEC-PUBKEY-01 fixture.** Since F4, an app user can no longer create a record without a `read`
+grant. So the fixture is built in two steps:
+1. Alice creates the record (`created_by` = Alice).
+2. The CHAT app's **server key** replaces its ACL with a write-only ACL. Key writes are not subject to F4.
+
+The case then checks, in order:
+- **privileged control:** the server key sees `created_by` and the ACL;
+- **reachability:** the public key can actually read the record and its data, so the N1 projection really runs;
+- **single read:** neither the owner id, the ACL nor `is_owner` comes back;
+- **listing:** the same holds for the listing.
+
+**Where the server key lives.** It is written by `provision.mjs` to `backend/.generated/chat-server.env`
+(0600, git-ignored), separate from the public `chat.env`. Only this fixture's setup and control
+use it.
+
+**Rate limits.** The rate-limit cases run against the candidate's **default** limits: CI sets none,
+so they are 120 per principal, a 6000 app ceiling and 60 per address unauthenticated. The evidence
+records the `X-RateLimit-Limit` headers actually observed.
+
 ## Running
 
 **CI only.** The examples' policy is that automated tests run on CircleCI, never on a

@@ -93,6 +93,9 @@ try {
     if (!/^mz_client_\w+$/.test(clientKey)) fail(`could not read the public client key of ${app.key}`);
     if (!/^mz_rest_\w+$/.test(serverKey)) fail(`could not read the server key of ${app.key}`);
     out[`CHAT_${app.key}_APP_ID`] = appId;
+    // SEC-PUBKEY-01 fixture setup only (a server key rewrites one test record's ACL): kept in a
+    // separate 0600 file so chat.env stays public values only. Never used by client-side code.
+    if (app.key === 'CHAT') writeFileSync(join(OUT, 'chat-server.env'), `CHAT_CHAT_SERVER_KEY=${serverKey}\n`, { mode: 0o600 });
     out[`CHAT_${app.key}_CLIENT_KEY`] = clientKey;
 
     // Every collection first: a relation's target must exist when its schema is applied.

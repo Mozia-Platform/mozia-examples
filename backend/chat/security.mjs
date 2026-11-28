@@ -1,5 +1,6 @@
-// Chat security qualification on a real Mozia Core (CI: v1.1.0, PostgreSQL 16, Reverb, queue
-// worker). SECURITY TEST FIXTURE ONLY - NOT PRODUCTION READY: see backend/chat/README.md.
+// Chat security qualification on a real Mozia Core (this branch: Core 1.1.1 RC2 1b0e3b1, PostgreSQL
+// 16, Reverb, queue worker; the baseline on PR #5 targets v1.1.0).
+// SECURITY TEST FIXTURE ONLY - NOT PRODUCTION READY: see backend/chat/README.md.
 //
 // Every case asserts the TARGET secure behaviour (docs/CHAT_PLAN.md, "Target contract"), never
 // the vulnerable one. Results: PASS, FAIL, XFAIL (a documented vulnerability reproduced),
@@ -31,6 +32,10 @@ import { Timeline } from './lib/timeline.mjs';
 const BACKEND = join(dirname(fileURLToPath(import.meta.url)), '..');
 const env = Object.fromEntries(readFileSync(join(BACKEND, '.generated', 'chat.env'), 'utf8')
   .split('\n').filter((l) => /^[A-Z0-9_]+=/.test(l)).map((l) => l.split(/=(.*)/s).slice(0, 2)));
+// Server key of the CHAT app, used ONLY by the SEC-PUBKEY-01 fixture setup and its privileged
+// control (written by provision.mjs to a separate 0600 file). Never sent by any client-side path.
+const serverEnvPath = join(BACKEND, '.generated', 'chat-server.env');
+const chatServerKey = (() => { try { return /^CHAT_CHAT_SERVER_KEY=(.*)$/m.exec(readFileSync(serverEnvPath, 'utf8'))?.[1] ?? null; } catch { return null; } })();
 const rt = { key: process.env.MOZIA_REVERB_KEY, host: process.env.MOZIA_REVERB_HOST, port: Number(process.env.MOZIA_REVERB_PORT) };
 if (!rt.key || !rt.host || !rt.port) {
   console.error('chat security: MOZIA_REVERB_KEY, MOZIA_REVERB_HOST and MOZIA_REVERB_PORT are required');
@@ -381,7 +386,7 @@ tcase('SEC-ADMIN-01', 'isolation', 'A member who is not the creator cannot chang
 // field under test), after a control request of the same shape succeeded. Anything else is a
 // harness ERROR (FAIL), never XFAIL or XPASS.
 
-tcase('SEC-INJECT-01', 'finding', 'A non-member cannot create a message in another conversation', { expect: 'vulnerable', finding: 'F3', severity: 'High' }, async (ctx) => {
+tcase('SEC-INJECT-01', 'finding', 'A non-member cannot create a message in another conversation', { expect: 'secure', finding: 'F3', severity: 'High' }, async (ctx) => {
   const c = await createConversation(alice, [alice, bob]);
   await assertSession(A, carol);
   await sendMessage(bob, c, [alice, bob]); // control: a member's request of the same shape succeeds
@@ -513,7 +518,7 @@ tcase('SEC-REVOKE-05', 'finding', 'A member added later reads the complete histo
   secure(seen.includes(jA.id) && seen.includes(jB.id), `the new member sees ${seen.length} of 2 earlier messages (only messages whose creator re-scoped them)`);
 });
 
-tcase('RT-DEDUP-01', 'finding', 'Two updates in the same second still deliver record.removed', { expect: 'hypothesis', finding: 'N3', severity: 'Medium', mayBeInconclusive: true }, async (ctx) => {
+tcase('RT-DEDUP-01', 'finding', 'Two updates in the same second still deliver record.removed', { expect: 'secure', finding: 'N3', severity: 'Medium', mayBeInconclusive: true }, async (ctx) => {
   const c = await createConversation(alice, [alice, bob]);
   const bobObs = await observe(A, bob.token, 'messages', { conversation_id: c }, rt);
   ctx.defer(bobObs.stop);
@@ -582,13 +587,13 @@ for (const [id, title, acl] of [
   ['SEC-ACL-02', 'An ACL with `read: null` does not make the record readable by other users', () => ({ read: null, write: { app_users: [alice.id] } })],
   ['SEC-ACL-03', 'An ACL with only `field_access` does not make the record readable by other users', () => ({ field_access: { readonly_fields: { app_users: {} } } })],
 ]) {
-  tcase(id, 'finding', title, { expect: 'vulnerable', finding: 'F4', severity: 'High' }, async (ctx) => {
+  tcase(id, 'finding', title, { expect: 'secure', finding: 'F4', severity: 'High' }, async (ctx) => {
     const r = await aclShape(ctx, acl());
     secure(!r.created || r.otherUser === 'hidden', 'another app user without a grant read the record');
   });
 }
 
-tcase('SEC-ACL-04', 'finding', 'Updating a private record\'s ACL to null does not make it readable by other users', { expect: 'vulnerable', finding: 'F4', severity: 'High' }, async (ctx) => {
+tcase('SEC-ACL-04', 'finding', 'Updating a private record\'s ACL to null does not make it readable by other users', { expect: 'secure', finding: 'F4', severity: 'High' }, async (ctx) => {
   await aclControls();
   const id = track(col.acl_probe, must(await probeCreate(alice, undefined), 201, 'owner-scoped record').data, alice).id;
   if (visibility(await get(bob, col.acl_probe, id), 'precondition: before the update') !== 'hidden') throw new Error('precondition: the owner-scoped record is readable by another user before the update');
@@ -636,18 +641,41 @@ tcase('SEC-ACL-06', 'finding', 'An explicit `read.public: true` grant lets other
   secure(r.created && r.otherUser === 'readable', 'an explicitly public record is not readable by another app user');
 });
 
-tcase('SEC-PUBKEY-01', 'finding', 'A public app key never sees a record\'s owner id or ACL', { expect: 'vulnerable', finding: 'N1', severity: 'Medium' }, async (ctx) => {
+tcase('SEC-PUBKEY-01', 'finding', 'A public app key never sees a record\'s owner id or ACL', { expect: 'secure', finding: 'N1', severity: 'Medium' }, async (ctx) => {
+  if (!chatServerKey) throw new Error('precondition: the fixture server key (backend/.generated/chat-server.env) is missing');
   must(await api(A, { path: `${recPath(col.acl_probe)}?limit=1` }), 200, 'precondition: the public key reads the public-read collection');
-  // A record a public key can read in v1.1.0: no `read` key (finding F4), public-read collection.
-  const id = track(col.acl_probe, must(await probeCreate(alice, { write: { app_users: [alice.id] } }), 201, 'record without a read grant').data, alice).id;
+  // Fixture: since F4 an app user cannot create a record without a `read` grant, so a record a
+  // public key may read with an owner set is produced the way an operator would: Alice creates
+  // it (created_by = Alice), then a SERVER key replaces its ACL with one that has no `read`
+  // grant (key writes are not subject to F4; the public-read collection then admits public keys).
+  const note = `pubkey-fixture ${unique()}`;
+  const id = track(col.acl_probe, must(await api(A, { method: 'POST', path: recPath(col.acl_probe), token: alice.token, body: { data: { note }, acl: { read: { app_users: [alice.id] }, write: { app_users: [alice.id] } } } }), 201, 'Alice creates the fixture record').data, alice).id;
+  must(await api(A, { method: 'PUT', path: recPath(col.acl_probe, id), key: chatServerKey, body: { acl: { write: { app_users: [alice.id] } } } }), 200, 'fixture: a server key replaces the ACL (no read grant)');
+  // Privileged positive control: the metadata exists before the public-key request.
+  const priv = must(await api(A, { path: recPath(col.acl_probe, id), key: chatServerKey }), 200, 'control: the server key reads the record').data;
+  if (priv.created_by !== alice.id || !Array.isArray(priv.acl?.write?.app_users) || !priv.acl.write.app_users.includes(alice.id) || 'read' in (priv.acl ?? {})) {
+    throw new Error('control: the fixture does not carry the owner id and a read-less ACL naming Alice');
+  }
+  const e = ctx.evidence;
+  e.serverKeySeesMetadata = true;
+  // The public key must actually reach the record; a hidden record would prove nothing about N1.
   const anon = await api(A, { path: recPath(col.acl_probe, id) }); // public client key, no session
-  ctx.evidence.publicKey = visibility(anon, 'the public key gets the record');
-  if (ctx.evidence.publicKey === 'hidden') return; // not readable at all: nothing exposed
+  if (visibility(anon, 'the public key gets the record') !== 'readable') throw new Error('precondition: the public key cannot read the fixture record, so the N1 projection cannot be exercised');
   const rec = anon.json.data;
-  ctx.evidence.fields = Object.keys(rec).sort();
-  ctx.evidence.ownerIdExposed = 'created_by' in rec;
-  ctx.evidence.aclExposed = 'acl' in rec;
-  secure(!ctx.evidence.ownerIdExposed && !ctx.evidence.aclExposed, 'a public key reads the owner\'s app-user id and the ACL (with app-user ids)');
+  e.fields = Object.keys(rec).sort();
+  e.dataVisible = rec.data?.note === note;
+  if (!e.dataVisible) throw new Error('control: the public key read the record but not its data');
+  e.ownerIdExposed = 'created_by' in rec;
+  e.aclExposed = 'acl' in rec;
+  e.isOwnerExposed = 'is_owner' in rec;
+  // List path: the same record through the listing.
+  const list = must(await api(A, { path: `${recPath(col.acl_probe)}?limit=100` }), 200, 'the public key lists the collection').data;
+  const item = list.find((r) => r.id === id);
+  if (!item) throw new Error('precondition: the public key listing does not include the fixture record');
+  e.listOwnerIdExposed = 'created_by' in item;
+  e.listAclExposed = 'acl' in item;
+  secure(!e.ownerIdExposed && !e.aclExposed && !e.isOwnerExposed, 'a public key reads the owner\'s app-user id or the ACL on a single read');
+  secure(!e.listOwnerIdExposed && !e.listAclExposed, 'a public key reads the owner\'s app-user id or the ACL in a listing');
 });
 
 // Identifier disclosure (F6)
@@ -665,7 +693,7 @@ async function oracleTargets(f) {
   return missing;
 }
 
-tcase('SEC-ORACLE-01', 'finding', 'An invalid update answers the same for an unreadable record and a missing one', { expect: 'vulnerable', finding: 'F6', severity: 'Low' }, async (ctx) => {
+tcase('SEC-ORACLE-01', 'finding', 'An invalid update answers the same for an unreadable record and a missing one', { expect: 'secure', finding: 'F6', severity: 'Low' }, async (ctx) => {
   const f = await isoFixture();
   const missing = await oracleTargets(f);
   const a = await api(A, { method: 'PUT', path: recPath(col.messages, f.mA.id), token: carol.token, body: { data: 1 } });
@@ -697,7 +725,7 @@ async function relationProbe(ctx, field, existing, missing) {
   secure(ctx.evidence.existingUnreadable === ctx.evidence.missing, `HTTP ${ctx.evidence.existingUnreadable} for an existing target the caller cannot read, ${ctx.evidence.missing} for a missing one`);
 }
 
-tcase('SEC-ORACLE-02', 'finding', 'A relation to a record answers the same whether the unreadable target exists or not', { expect: 'vulnerable', finding: 'F6', severity: 'Low' }, async (ctx) => {
+tcase('SEC-ORACLE-02', 'finding', 'A relation to a record answers the same whether the unreadable target exists or not', { expect: 'secure', finding: 'F6', severity: 'Low' }, async (ctx) => {
   const f = await isoFixture();
   if (visibility(await get(carol, col.conversations, f.c), 'precondition: the outsider gets the conversation') !== 'hidden') throw new Error('precondition: the outsider can read the target');
   await relationProbe(ctx, 'conv_ref', f.c, missingRecordId());
@@ -731,7 +759,7 @@ const rateOutcome = (res, what) => {
   return o;
 };
 
-tcase('SEC-RATE-01', 'finding', 'One user exhausting their budget does not throttle another user of the app', { expect: 'vulnerable', finding: 'F5', severity: 'Medium', mayBeInconclusive: true }, async (ctx) => {
+tcase('SEC-RATE-01', 'finding', 'One user exhausting their budget does not throttle another user of the app', { expect: 'secure', finding: 'F5', severity: 'Medium', mayBeInconclusive: true }, async (ctx) => {
   const u1 = await signUp(RATE_A, 'RateOne', runId);
   const u2 = await signUp(RATE_A, 'RateTwo', runId);
   globalCleanup.push(() => api(RATE_A, { method: 'POST', path: '/auth/logout', token: u1.token }), () => api(RATE_A, { method: 'POST', path: '/auth/logout', token: u2.token }));
@@ -741,15 +769,18 @@ tcase('SEC-RATE-01', 'finding', 'One user exhausting their budget does not throt
   while (n < 400) {
     const r = await api(RATE_A, { path, token: u1.token, retry429: false });
     n++;
-    if (rateOutcome(r, 'the first user spends the budget') === 'limited') { first429 = n; ctx.evidence.retryAfter = r.retryAfter; break; }
+    if (n === 1) ctx.evidence.firstUserLimitHeader = r.rateLimit;
+    if (rateOutcome(r, 'the first user spends the budget') === 'limited') { first429 = n; ctx.evidence.retryAfter = r.retryAfter; ctx.evidence.limitHeaderOn429 = r.rateLimit; break; }
   }
   if (first429 === null) inconclusive(`no 429 after ${n} requests`);
   ctx.evidence.requestsBefore429 = first429 - 1;
-  ctx.evidence.otherUser = rateOutcome(await api(RATE_A, { path, token: u2.token, retry429: false }), 'the second user after the first was limited');
+  const second = await api(RATE_A, { path, token: u2.token, retry429: false });
+  ctx.evidence.otherUserLimitHeader = second.rateLimit;
+  ctx.evidence.otherUser = rateOutcome(second, 'the second user after the first was limited');
   secure(ctx.evidence.otherUser === 'ok', `after one user made ${first429 - 1} requests, a different user of the app is refused with 429 RATE_LIMIT`);
 });
 
-tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\'s authenticated budget', { expect: 'hypothesis', finding: 'F5', severity: 'Medium' }, async (ctx) => {
+tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\'s authenticated budget', { expect: 'secure', finding: 'F5', severity: 'Medium' }, async (ctx) => {
   const u = await signUp(RATE_B, 'RateThree', runId);
   globalCleanup.push(() => api(RATE_B, { method: 'POST', path: '/auth/logout', token: u.token }));
   const path = `${recPath(RATE_B.cols.pings)}?limit=1`;
@@ -759,9 +790,12 @@ tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\
     const r = await api(RATE_B, { path, key: null, retry429: false });
     outcomeOf(r, { unauthenticated: [401], limited: [429] }, 'an unauthenticated request');
     statuses[r.status] = (statuses[r.status] ?? 0) + 1;
+    if (r.status === 429 && !ctx.evidence.unauthenticatedLimitHeader) ctx.evidence.unauthenticatedLimitHeader = r.rateLimit;
   }
   ctx.evidence.unauthenticatedStatuses = statuses;
-  ctx.evidence.user = rateOutcome(await api(RATE_B, { path, token: u.token, retry429: false }), 'the user after the unauthenticated requests');
+  const after = await api(RATE_B, { path, token: u.token, retry429: false });
+  ctx.evidence.userLimitHeader = after.rateLimit;
+  ctx.evidence.user = rateOutcome(after, 'the user after the unauthenticated requests');
   secure(ctx.evidence.user === 'ok', 'after 150 unauthenticated requests, a signed-in user of the app is refused with 429 RATE_LIMIT');
 });
 
@@ -771,7 +805,9 @@ tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\
 process.on('unhandledRejection', (e) => { console.error(`chat security: unhandled rejection: ${e?.message ?? e}`); process.exit(1); });
 
 // The registered inventory, checked so a case can never disappear unnoticed.
-const EXPECTED_INVENTORY = { secure: 17, vulnerable: 16, hypothesis: 2 };
+// Against Core 1.1.1 RC2 (1b0e3b1): 11 findings fixed there are expected secure; F1/F2 and the
+// app-user relation oracle (SEC-ORACLE-03) remain known residual vulnerabilities.
+const EXPECTED_INVENTORY = { secure: 28, vulnerable: 7, hypothesis: 0 };
 const inventory = cases.reduce((n, c) => ({ ...n, [c.expect]: (n[c.expect] ?? 0) + 1 }), {});
 
 const results = [];
@@ -783,7 +819,7 @@ console.log('== Chat SECURITY QUALIFICATION (baseline; NOT a release gate). Ever
 console.log(`== Registered: ${cases.length} cases (expect secure ${inventory.secure ?? 0}, known vulnerable ${inventory.vulnerable ?? 0}, hypothesis ${inventory.hypothesis ?? 0})`);
 const inventoryMatches = Object.keys({ ...inventory, ...EXPECTED_INVENTORY }).every((k) => inventory[k] === EXPECTED_INVENTORY[k]);
 if (!inventoryMatches || cases.length !== 35 || new Set(cases.map((c) => c.id)).size !== cases.length) {
-  results.push({ id: 'INVENTORY', group: 'setup', title: 'The registered cases match the documented inventory (17 / 16 / 2, unique ids)', expect: 'secure', classification: 'FAIL', message: `registered ${JSON.stringify(inventory)}, documented ${JSON.stringify(EXPECTED_INVENTORY)}`, evidence: {}, ms: 0 });
+  results.push({ id: 'INVENTORY', group: 'setup', title: 'The registered cases match the documented inventory (28 / 7 / 0, unique ids)', expect: 'secure', classification: 'FAIL', message: `registered ${JSON.stringify(inventory)}, documented ${JSON.stringify(EXPECTED_INVENTORY)}`, evidence: {}, ms: 0 });
 }
 
 try {
