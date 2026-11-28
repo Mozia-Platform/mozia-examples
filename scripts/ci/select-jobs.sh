@@ -38,6 +38,8 @@ flag() { # flag <name> <regex>
   echo ","
   flag realtime          '^(backend/realtime/|scripts/ci/)'
   echo ","
+  flag chat              '^(backend/chat/|backend/package(-lock)?\.json$|scripts/ci/)'
+  echo ","
   flag electron          '^examples/electron-chat/'
   echo ","
   flag rn_android        '^examples/react-native/'

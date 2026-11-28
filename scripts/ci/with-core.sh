@@ -51,6 +51,11 @@ printf '%s\n' "$MOZIA_ADMIN_PASSWORD" | (cd "$CORE_DIR" && php artisan mozia:boo
   --name="CI Admin" --email="$MOZIA_ADMIN_EMAIL" --password-stdin)
 
 (cd backend && npm ci --no-audit --no-fund && npm run -s provision)
+# The chat security fixture (its own apps) only when that suite is selected; it needs the
+# administrator, so it runs before the password is dropped.
+if [ "${RUN_CHAT:-false}" = true ]; then
+  (cd backend && npm run -s provision:chat)
+fi
 unset MOZIA_ADMIN_PASSWORD
 
 "$@"
