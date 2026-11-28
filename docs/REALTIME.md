@@ -162,15 +162,34 @@ S = Supported by SDK/Core · A = App responsibility · N = Not supported.
 
 ---
 
-## CI smoke (`backend/realtime/smoke.mjs`, unverified until the first CircleCI run)
+## CI smoke (`backend/realtime/smoke.mjs`)
 
-| Case | Expectation | Note |
-|---|---|---|
-| Two users subscribe to `tasks` | both channels become ready | |
-| The owner receives created, updated and deleted for an owner-scoped record (no ACL) | events arrive | **At risk:** §1.7(1), the creator caveat. A failure here, while the explicit-ACL case passes, points to that Core defect. |
-| The owner receives created for a record whose ACL lists them | event arrives | control case for the line above |
-| Each event arrives once | no duplicates | |
-| Another user receives nothing | per-recipient ACL | |
-| A public key without a session can't subscribe | 401, 403 or 404 | |
-| Missed events | no replay; an authoritative query finds the record | |
-| After logout, the revoked session receives nothing | per-delivery re-authorization | |
+**First real run:** CircleCI pipeline #1, job 6, 2026-11-28. Real Core v1.1.0, PostgreSQL 16,
+Reverb and a database queue worker; **7/8 passed**.
+
+| Case | Expectation | First run | Note |
+|---|---|---|---|
+| Two users subscribe to `tasks` | both channels become ready | **pass** | |
+| The owner receives created, updated and deleted for an owner-scoped record (no ACL) | events arrive | **pass** | **Refutes** the suspected creator defect in §1.7(1) for this case |
+| The owner receives created for a record whose ACL names them | event arrives | **pass** | control case |
+| Each event arrives once | no duplicates | **pass** | now uses a marker-event barrier instead of a sleep |
+| Another user receives nothing | per-recipient ACL | **pass** | |
+| A public key without a session can't subscribe | 401, 403 or 404 | **pass** | |
+| Events missed while unsubscribed | not replayed; an authoritative query finds the record | **fail** in run 1, **test bug**, rewritten | see below |
+| After logout, the revoked session receives nothing | per-delivery re-authorization | **pass** | now uses a live-session barrier instead of a sleep |
+
+**Why run 1 failed (confirmed from the code; not a Core defect):**
+- **Recipients are resolved when the worker runs, not at write time.** `RealtimeEventBroadcaster` queues `BroadcastRealtimeEventJob` after the commit, with a snapshot taken at write time. On the database queue, the worker polls every second. `BroadcastRealtimeEventJob::handle()` then reads the collection's subscriptions **as they exist when it runs**.
+- **What the test did:** it unsubscribed, created a record and resubscribed within about a second. The job ran after the new subscription existed, so Core correctly delivered the in-flight event to it.
+- **That's late delivery, not replay:** nothing is stored or resent, and the SDK had already removed the old subscription on the server.
+- **What clients should expect:** a subscription can receive events for writes made just before it existed, while those events are still queued. Upsert by `record.id`.
+
+**The rewritten test is deterministic:**
+1. An observer session (a second session of the same user) stays subscribed.
+2. The primary unsubscribes; a record is created.
+3. **Barrier:** the observer must receive the event, which proves the worker broadcast it.
+4. Only then does the primary resubscribe.
+5. A **marker** record is created; the primary must receive it, which proves the new subscription is live. With one FIFO worker, a replay of the earlier event would have arrived before the marker.
+6. **Assert:** the earlier event was never delivered to the new subscription, and an authoritative query returns the record.
+
+No sleep serves as proof; only bounded timeouts remain.

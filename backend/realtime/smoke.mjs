@@ -100,7 +100,11 @@ await check('the owner receives record.created for a record whose ACL names them
 });
 
 await check('each event arrives once (no duplicates)', async () => {
-  await sleep(1500);
+  // Barrier instead of a sleep: one FIFO worker processes the events in order, so any duplicate
+  // of the earlier events would be delivered before this marker.
+  const markerId = (await alice.records.create(appId, tasksId, { title: `dup-marker ${unique()}`, done: false })).data.id;
+  expect(await waitFor(() => aliceSub.events.some((e) => e[0] === 'created' && e[1] === markerId)), 'no marker event');
+  await alice.records.delete(appId, tasksId, markerId);
   for (const kind of ['created', 'updated', 'deleted']) {
     const n = aliceSub.events.filter((e) => e[0] === kind && e[1] === recordId).length;
     expect(n === 1, `${kind} arrived ${n} times`);
@@ -116,27 +120,50 @@ await check('a public key without a session cannot subscribe', async () => {
   expect(e instanceof MoziaError && [401, 403, 404].includes(e.status), `answered ${e?.status ?? 'success'}`);
 });
 
-await check('events missed while unsubscribed are recovered by an authoritative query', async () => {
-  await aliceSub.stop();
-  const title = `missed ${unique()}`;
-  const id = (await alice.records.create(appId, tasksId, { title, done: false })).data.id;
-  const again = await listen(alice);
-  await sleep(1500);
-  expect(!again.events.some((e) => e[1] === id), 'Core replayed an event (unexpected for Core 1.1)');
+// Core resolves an event's recipients when the queue worker PROCESSES it (not when the record
+// is written), so an event still queued when a client resubscribes is delivered to the new
+// subscription. That is late delivery, not replay. To test "no replay" deterministically, an
+// observer session that stays subscribed proves the event was broadcast BEFORE the primary
+// resubscribes, and a marker event created after the primary is ready proves the new
+// subscription is live; with one FIFO worker, any replay of the earlier event would arrive
+// before the marker.
+await check('events missed while unsubscribed are not replayed and are recovered by an authoritative query', async () => {
+  const observer = await login('ALICE'); // a second session of the same user: allowed to see the record
+  const watch = await listen(observer);
+  await aliceSub.stop(); // resolves after the server-side unsubscribe
+
+  const missedId = (await alice.records.create(appId, tasksId, { title: `missed ${unique()}`, done: false })).data.id;
+  expect(await waitFor(() => watch.events.some((e) => e[0] === 'created' && e[1] === missedId)),
+    'barrier: the observer never received the event, so it was not broadcast');
+
+  const again = await listen(alice); // resubscribe only after the event was broadcast
+  const markerId = (await alice.records.create(appId, tasksId, { title: `marker ${unique()}`, done: false })).data.id;
+  expect(await waitFor(() => again.events.some((e) => e[0] === 'created' && e[1] === markerId)),
+    'the resubscribed session does not receive new events');
+  expect(!again.events.some((e) => e[1] === missedId),
+    'Core replayed an event that was broadcast before this subscription existed');
+
   const now = (await alice.records.query(appId, tasksId, { limit: 100 })).data;
-  expect(now.some((r) => r.id === id), 'the authoritative query misses the record');
-  await alice.records.delete(appId, tasksId, id);
+  expect(now.some((r) => r.id === missedId), 'the authoritative query misses the record');
+
+  await alice.records.delete(appId, tasksId, missedId);
+  await alice.records.delete(appId, tasksId, markerId);
+  await watch.stop();
+  await observer.auth.logout(appId);
   aliceSub = again;
 });
 
 await check('after logout the revoked session receives no more events', async () => {
-  const second = await login('ALICE'); // a second session of the same user keeps writing
+  const second = await login('ALICE'); // a second session of the same user keeps writing and listening
+  const watch = await listen(second);
   await alice.auth.logout(appId); // revokes the session that owns aliceSub
-  await sleep(1000);
   const id = (await second.records.create(appId, tasksId, { title: `after-logout ${unique()}`, done: false })).data.id;
-  await sleep(4000);
+  // Barrier: the live session received the event, so it was broadcast; the revoked one must not have.
+  expect(await waitFor(() => watch.events.some((e) => e[0] === 'created' && e[1] === id)),
+    'barrier: the live session never received the event');
   expect(!aliceSub.events.some((e) => e[1] === id), 'the revoked session still received an event');
   await second.records.delete(appId, tasksId, id);
+  await watch.stop();
   await second.auth.logout(appId);
 });
 
