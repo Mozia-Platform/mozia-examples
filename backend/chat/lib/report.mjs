@@ -56,6 +56,7 @@ export function writeReports(dir, meta, results, observations) {
     `- Run: ${meta.runId} · Core: ${meta.coreSha} · ${meta.finishedAt}`,
     `- **Secure-chat release gate: ${g.status}**${g.reasons.length ? ` (${g.reasons.join('; ')})` : ''}`,
     `- Results: ${Object.entries(summary).map(([k, v]) => `${k} ${v}`).join(' · ')} (total ${results.length})`,
+    `- Registered: ${meta.registered} cases; expected on this baseline: secure ${meta.expectedOnBaseline?.secure ?? 0}, known vulnerable ${meta.expectedOnBaseline?.vulnerable ?? 0}, hypothesis ${meta.expectedOnBaseline?.hypothesis ?? 0}`,
     '',
     `## Known vulnerabilities reproduced at runtime (${vulns.length})`,
     '',

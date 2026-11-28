@@ -103,6 +103,49 @@ export async function api(app, { method = 'GET', path, token, body, key = app.cl
   }
 }
 
+const describeRes = (res) => `HTTP ${res.status}${typeof res.json?.code === 'string' ? ` ${res.json.code}` : ''}`;
+
+/**
+ * Maps a response to a named outcome by its status, e.g.
+ *   outcomeOf(res, { created: [201], refused: [403, 404, 422] }, 'non-member create')
+ * Any other status (401 on an authenticated call, 429 left after retries, 5xx, ...) is a
+ * harness or environment ERROR, classified FAIL: it is neither a reproduced vulnerability
+ * nor a verified protection.
+ */
+export function outcomeOf(res, map, what) {
+  for (const [name, statuses] of Object.entries(map)) {
+    if (statuses.includes(res.status)) return name;
+  }
+  const expected = Object.entries(map).map(([n, s]) => `${n}: ${s.join('/')}`).join('; ');
+  throw new Error(`${what}: unexpected ${describeRes(res)} (expected ${expected})`);
+}
+
+/** Read access by status: 200 readable, 404 hidden; anything else is a harness ERROR. */
+export const visibility = (res, what) => outcomeOf(res, { readable: [200], hidden: [404] }, what);
+
+/** A write by status: 2xx allowed, 403/404 denied; anything else is a harness ERROR. */
+export const writeOutcome = (res, what) => outcomeOf(res, { allowed: [200, 201, 204], denied: [403, 404] }, what);
+
+/**
+ * A 422 counts as a refusal only when Core says it is about the field under test (error keys
+ * `field` or `field.*`). A 422 about anything else means the request itself was wrong: ERROR.
+ */
+export function assertValidationOn(res, fields, what) {
+  const keys = Object.keys(res.json?.errors ?? {});
+  const about = keys.some((k) => fields.some((f) => k === f || k.startsWith(`${f}.`)));
+  if (res.json?.code !== 'VALIDATION_ERROR' || !about) {
+    throw new Error(`${what}: the 422 is not about ${fields.join(' or ')} (errors on: ${keys.join(', ') || 'none'})`);
+  }
+}
+
+/** Precondition: the session is valid right now, so a later 401/404 is not an auth problem. */
+export async function assertSession(app, user, what = user.name) {
+  const res = await api(app, { path: '/auth/me', token: user.token });
+  if (res.status !== 200 || res.json?.data?.user?.id !== user.id) {
+    throw new Error(`precondition: ${what}'s session is not valid (${describeRes(res)})`);
+  }
+}
+
 /** Throws a harness ERROR (not a security result) unless the status is one of `ok`. */
 export function must(res, ok, what) {
   const list = Array.isArray(ok) ? ok : [ok];
@@ -154,15 +197,18 @@ async function pusher() {
  * Subscribes like @mozia/js does (POST /realtime/subscribe, then the private Reverb channel) but
  * records every raw event: { event, id, payload }. Resolves when the channel is ready.
  * Returns { events, errors, subscribeStatus, stop(), has(event, id) }.
- * If Core refuses the subscription, resolves with { subscribeStatus } and no channel.
+ * A refusal (403/404) throws unless allowRefusal, which resolves with no channel; any other
+ * status is a harness ERROR.
  */
-export async function observe(app, token, collection, where, rt) {
+export async function observe(app, token, collection, where, rt, { allowRefusal = false } = {}) {
   const connectionId = `sec-${randomUUID()}`;
   const res = await api(app, {
     method: 'POST', path: '/realtime/subscribe', token,
     headers: { 'X-Connection-Id': connectionId }, body: { collection, where },
   });
-  if (res.status !== 201 && res.status !== 200) {
+  const o = outcomeOf(res, { subscribed: [200, 201], refused: [403, 404] }, `subscribe to ${collection}`);
+  if (o === 'refused') {
+    if (!allowRefusal) throw new Error(`subscribe to ${collection}: refused with HTTP ${res.status}`);
     return { subscribeStatus: res.status, events: [], errors: [], stop: async () => {}, has: () => false };
   }
   const { subscription_id: subscriptionId, channel } = res.json.data;

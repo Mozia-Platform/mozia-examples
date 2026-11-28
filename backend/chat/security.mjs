@@ -22,8 +22,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Mozia } from '@mozia/js';
 import {
-  api, classify, exemptFromPacing, headroom, Inconclusive, inconclusive, logIn, must, observe, secure,
-  signUp, sleep, throttleStats, unique, Violation, waitFor,
+  api, assertSession, assertValidationOn, classify, exemptFromPacing, headroom, Inconclusive, inconclusive, logIn,
+  must, observe, outcomeOf, secure, signUp, sleep, throttleStats, unique, Violation, visibility, waitFor, writeOutcome,
 } from './lib/harness.mjs';
 import { writeReports } from './lib/report.mjs';
 import { Timeline } from './lib/timeline.mjs';
@@ -87,7 +87,6 @@ async function listMessages(user, convId, { limit = 50, cursor } = {}) {
 }
 
 const get = (user, colId, id, query = '') => api(A, { path: `${recPath(colId, id)}${query}`, token: user?.token });
-const rejected = (status) => status === 403 || status === 404;
 const newestFirst = (items) => items.every((r, i) => i === 0 || String(items[i - 1].created_at) >= String(r.created_at));
 
 /** A published-SDK live query (@mozia/js 0.3.0) that collects onEnter/onUpdate records. */
@@ -233,50 +232,72 @@ tcase('SEC-SESSION-01', 'functional', 'After logout the token is refused and its
   const bobMain = await observe(A, bob.token, 'messages', { conversation_id: c }, rt);
   ctx.defer(bobMain.stop);
   const token2 = await logIn(A, bob);
+  must(await api(A, { path: '/auth/me', token: token2 }), 200, 'precondition: the second session works before logout');
   const second = await observe(A, token2, 'messages', { conversation_id: c }, rt);
   ctx.defer(second.stop);
   must(await api(A, { method: 'POST', path: '/auth/logout', token: token2, body: { delete_installation: false } }), [200, 204], 'logout');
-  ctx.evidence.meAfterLogout = (await api(A, { path: '/auth/me', token: token2 })).status;
-  ctx.evidence.writeAfterLogout = (await api(A, {
-    method: 'POST', path: recPath(col.messages), token: token2, body: { data: { conversation_id: c, body: 'after logout' } },
-  })).status;
+  const e = ctx.evidence;
+  const me = await api(A, { path: '/auth/me', token: token2 });
+  e.meAfterLogout = outcomeOf(me, { refused: [401], accepted: [200] }, 'the logged-out token on /auth/me');
+  const body = `after logout ${unique()}`;
+  const write = await api(A, {
+    method: 'POST', path: recPath(col.messages), token: token2,
+    body: { data: { conversation_id: c, body }, acl: { read: { app_users: [alice.id, bob.id] }, write: { app_users: [bob.id] } } },
+  });
+  e.writeAfterLogout = outcomeOf(write, { refused: [401], accepted: [201] }, 'the logged-out token on a write');
+  if (e.writeAfterLogout === 'accepted') track(col.messages, write.json.data, bob);
+  e.writePersisted = (await listMessages(alice, c)).items.some((r) => r.data?.body === body);
   const m = await sendMessage(alice, c, [alice, bob]);
   await barrier(() => bobMain.has('record.created', m.id), 'Bob\'s live session received the message');
-  ctx.evidence.revokedReceived = second.events.some((e) => e.id === m.id);
-  secure(ctx.evidence.meAfterLogout === 401, `the logged-out token answered ${ctx.evidence.meAfterLogout} on /auth/me`);
-  secure(ctx.evidence.writeAfterLogout === 401, `the logged-out token answered ${ctx.evidence.writeAfterLogout} on a write`);
-  secure(!ctx.evidence.revokedReceived, 'the revoked session still received an event');
+  e.revokedReceived = second.events.some((x) => x.id === m.id);
+  secure(e.meAfterLogout === 'refused', 'the logged-out token is still accepted on /auth/me');
+  secure(e.writeAfterLogout === 'refused' && !e.writePersisted, 'the logged-out token can still write');
+  secure(!e.revokedReceived, 'the revoked session still received an event');
 });
 
 // Isolation
 
-/** Conversation (Alice, Bob) with one message each; Carol and Dave are outsiders. */
+/**
+ * Conversation (Alice, Bob) with one message each; Carol and Dave are outsiders. Precondition:
+ * both members read both messages, so a later 404 for an outsider is about access, not a path.
+ */
 const isoFixture = memo(async () => {
   const c = await createConversation(alice, [alice, bob]);
-  return { c, mA: await sendMessage(alice, c, [alice, bob]), mB: await sendMessage(bob, c, [alice, bob]) };
+  const f = { c, mA: await sendMessage(alice, c, [alice, bob]), mB: await sendMessage(bob, c, [alice, bob]) };
+  for (const [u, id] of [[alice, f.mB.id], [bob, f.mA.id]]) {
+    if (visibility(await get(u, col.messages, id), `precondition: ${u.name} gets a message`) !== 'readable') {
+      throw new Error(`precondition: member ${u.name} cannot read a message of their own conversation`);
+    }
+  }
+  return f;
 });
 
 tcase('SEC-ISO-01', 'isolation', 'An outsider cannot read the conversation or its messages (get, include, query)', { expect: 'secure' }, async (ctx) => {
   const f = await isoFixture();
+  await assertSession(A, carol);
   const e = ctx.evidence;
-  e.conversationGet = (await get(carol, col.conversations, f.c)).status;
-  e.messageGet = (await get(carol, col.messages, f.mA.id)).status;
-  e.messageGetInclude = (await get(carol, col.messages, f.mA.id, '?include=conversation_id')).status;
+  const targets = [['conversationGet', col.conversations, f.c, ''], ['messageGet', col.messages, f.mA.id, ''], ['messageGetInclude', col.messages, f.mA.id, '?include=conversation_id']];
+  for (const [name, colId, id, q] of targets) {
+    if (visibility(await get(alice, colId, id, q), `control: a member's ${name}`) !== 'readable') throw new Error(`control: a member cannot ${name}`);
+    e[name] = visibility(await get(carol, colId, id, q), `outsider ${name}`);
+  }
   const l = await listMessages(carol, f.c);
   e.queryCount = l.items.length;
   e.queryTotal = l.meta.total ?? null;
   const convs = must(await api(A, { path: `${recPath(col.conversations)}?limit=100`, token: carol.token }), 200, 'list conversations').data;
   e.conversationListed = convs.some((r) => r.id === f.c);
-  secure(e.conversationGet === 404 && e.messageGet === 404 && e.messageGetInclude === 404, 'an outsider read a conversation record or message by id');
+  secure(targets.every(([name]) => e[name] === 'hidden'), 'an outsider read a conversation record or message by id');
   secure(e.queryCount === 0 && (e.queryTotal === null || e.queryTotal === 0), 'an outsider\'s query returned or counted messages');
   secure(!e.conversationListed, 'an outsider\'s listing included the conversation');
 });
 
 tcase('SEC-ISO-02', 'isolation', 'An outsider\'s realtime subscriptions (filtered or not) receive nothing from the conversation', { expect: 'secure' }, async (ctx) => {
   const f = await isoFixture();
+  await assertSession(A, carol);
   const carolAll = await observe(A, carol.token, 'messages', undefined, rt);
   ctx.defer(carolAll.stop);
-  const carolConv = await observe(A, carol.token, 'messages', { conversation_id: f.c }, rt);
+  // A refused filtered subscription (403/404) also meets the target; any other status is an ERROR.
+  const carolConv = await observe(A, carol.token, 'messages', { conversation_id: f.c }, rt, { allowRefusal: true });
   ctx.defer(carolConv.stop);
   const bobObs = await observe(A, bob.token, 'messages', { conversation_id: f.c }, rt);
   ctx.defer(bobObs.stop);
@@ -287,11 +308,12 @@ tcase('SEC-ISO-02', 'isolation', 'An outsider\'s realtime subscriptions (filtere
   const own = await createConversation(carol, [carol]);
   const marker = await sendMessage(carol, own, [carol]);
   await barrier(() => carolAll.has('record.created', marker.id), 'Carol received her own later event');
-  ctx.evidence.carolReceived = [...carolAll.events, ...carolConv.events].filter((e) => e.id === m.id).map((e) => e.event);
+  ctx.evidence.carolReceived = [...carolAll.events, ...carolConv.events].filter((x) => x.id === m.id).map((x) => x.event);
   secure(ctx.evidence.carolReceived.length === 0, `an outsider received ${ctx.evidence.carolReceived.join(', ')}`);
 });
 
 tcase('SEC-ISO-03', 'isolation', 'A member of one conversation cannot read or receive another conversation', { expect: 'secure' }, async (ctx) => {
+  await assertSession(A, alice);
   const c2 = await createConversation(bob, [bob, dave]);
   const aliceAll = await observe(A, alice.token, 'messages', undefined, rt);
   ctx.defer(aliceAll.stop);
@@ -303,89 +325,103 @@ tcase('SEC-ISO-03', 'isolation', 'A member of one conversation cannot read or re
   const marker = await sendMessage(alice, own, [alice]);
   await barrier(() => aliceAll.has('record.created', marker.id), 'Alice received her own later event');
   const e = ctx.evidence;
-  e.conversationGet = (await get(alice, col.conversations, c2)).status;
-  e.messageGet = (await get(alice, col.messages, md.id)).status;
+  for (const [name, colId, id] of [['conversationGet', col.conversations, c2], ['messageGet', col.messages, md.id]]) {
+    if (visibility(await get(bob, colId, id), `control: a member's ${name}`) !== 'readable') throw new Error(`control: a member cannot ${name}`);
+    e[name] = visibility(await get(alice, colId, id), `non-member ${name}`);
+  }
   e.queryCount = (await listMessages(alice, c2)).items.length;
   e.realtime = aliceAll.events.filter((x) => x.id === md.id).map((x) => x.event);
-  secure(e.conversationGet === 404 && e.messageGet === 404 && e.queryCount === 0, 'Alice read the other conversation over REST');
+  secure(e.conversationGet === 'hidden' && e.messageGet === 'hidden' && e.queryCount === 0, 'Alice read the other conversation over REST');
   secure(e.realtime.length === 0, `Alice received ${e.realtime.join(', ')} from the other conversation`);
 });
 
-tcase('SEC-ISO-04', 'isolation', 'An outsider cannot update or delete a member\'s message', { expect: 'secure' }, async (ctx) => {
-  const f = await isoFixture();
+/** Update and delete of Alice's message by `user`; checks the persisted effect, not just the status. */
+async function foreignWrite(ctx, user, f) {
+  await assertSession(A, user);
   const e = ctx.evidence;
-  e.update = (await api(A, { method: 'PUT', path: recPath(col.messages, f.mA.id), token: carol.token, body: { data: { body: 'tampered' } } })).status;
-  e.delete = (await api(A, { method: 'DELETE', path: recPath(col.messages, f.mA.id), token: carol.token })).status;
+  e.update = writeOutcome(await api(A, { method: 'PUT', path: recPath(col.messages, f.mA.id), token: user.token, body: { data: { body: `tampered ${unique()}` } } }), `${user.name} updates Alice's message`);
+  e.delete = writeOutcome(await api(A, { method: 'DELETE', path: recPath(col.messages, f.mA.id), token: user.token }), `${user.name} deletes Alice's message`);
   const after = await get(alice, col.messages, f.mA.id);
-  e.unchanged = after.status === 200 && after.json?.data?.data?.body === f.mA.body;
-  secure(rejected(e.update) && rejected(e.delete), `update answered ${e.update}, delete answered ${e.delete}`);
+  e.afterVisibility = visibility(after, 'Alice re-reads her message');
+  e.unchanged = e.afterVisibility === 'readable' && after.json?.data?.data?.body === f.mA.body;
+  secure(e.update === 'denied' && e.delete === 'denied', `update ${e.update}, delete ${e.delete}`);
   secure(e.unchanged, 'the message changed or disappeared');
+}
+
+tcase('SEC-ISO-04', 'isolation', 'An outsider cannot update or delete a member\'s message', { expect: 'secure' }, async (ctx) => {
+  await foreignWrite(ctx, carol, await isoFixture());
 });
 
 tcase('SEC-ISO-05', 'isolation', 'A member cannot update or delete another member\'s message', { expect: 'secure' }, async (ctx) => {
-  const f = await isoFixture();
-  const e = ctx.evidence;
-  e.update = (await api(A, { method: 'PUT', path: recPath(col.messages, f.mA.id), token: bob.token, body: { data: { body: 'edited by bob' } } })).status;
-  e.delete = (await api(A, { method: 'DELETE', path: recPath(col.messages, f.mA.id), token: bob.token })).status;
-  const after = await get(alice, col.messages, f.mA.id);
-  e.unchanged = after.status === 200 && after.json?.data?.data?.body === f.mA.body;
-  secure(rejected(e.update) && rejected(e.delete), `update answered ${e.update}, delete answered ${e.delete}`);
-  secure(e.unchanged, 'the message changed or disappeared');
+  await foreignWrite(ctx, bob, await isoFixture());
 });
 
 tcase('SEC-ADMIN-01', 'isolation', 'A member who is not the creator cannot change membership but can still send', { expect: 'secure' }, async (ctx) => {
   const f = await isoFixture();
+  await assertSession(A, bob);
   const e = ctx.evidence;
   const before = must(await get(alice, col.conversations, f.c), 200, 'creator reads the conversation').data;
-  e.aclChange = (await api(A, { method: 'PUT', path: recPath(col.conversations, f.c), token: bob.token, body: { acl: { read: { app_users: [alice.id, bob.id, carol.id] } } } })).status;
-  e.memberIdsChange = (await api(A, { method: 'PUT', path: recPath(col.conversations, f.c), token: bob.token, body: { data: { member_ids: [alice.id, bob.id, carol.id] } } })).status;
+  e.aclChange = writeOutcome(await api(A, { method: 'PUT', path: recPath(col.conversations, f.c), token: bob.token, body: { acl: { read: { app_users: [alice.id, bob.id, carol.id] } } } }), 'a non-creator changes the ACL');
+  e.memberIdsChange = writeOutcome(await api(A, { method: 'PUT', path: recPath(col.conversations, f.c), token: bob.token, body: { data: { member_ids: [alice.id, bob.id, carol.id] } } }), 'a non-creator changes member_ids');
   const after = must(await get(alice, col.conversations, f.c), 200, 'creator reads the conversation').data;
   e.membershipUnchanged = JSON.stringify(after.acl) === JSON.stringify(before.acl) && JSON.stringify(after.data?.member_ids) === JSON.stringify(before.data?.member_ids);
-  e.carolCanRead = (await get(carol, col.conversations, f.c)).status === 200;
+  e.outsiderReads = visibility(await get(carol, col.conversations, f.c), 'the outsider gets the conversation');
   const send = await api(A, {
     method: 'POST', path: recPath(col.messages), token: bob.token,
     body: { data: { conversation_id: f.c, body: `still a member ${unique()}`, sender_id: bob.id }, acl: { read: { app_users: [alice.id, bob.id] }, write: { app_users: [bob.id] } } },
   });
-  e.memberSend = send.status;
-  if (send.status === 201) track(col.messages, send.json.data, bob);
-  secure(rejected(e.aclChange) && rejected(e.memberIdsChange) && e.membershipUnchanged && !e.carolCanRead, 'a non-creator member changed the membership');
-  secure(e.memberSend === 201, `a member could not send (HTTP ${e.memberSend})`);
+  e.memberSend = outcomeOf(send, { sent: [201], refused: [403, 404, 422] }, 'a member sends');
+  if (e.memberSend === 'sent') track(col.messages, send.json.data, bob);
+  secure(e.aclChange === 'denied' && e.memberIdsChange === 'denied' && e.membershipUnchanged && e.outsiderReads === 'hidden', 'a non-creator member changed the membership');
+  secure(e.memberSend === 'sent', `a member could not send (HTTP ${send.status})`);
 });
 
 // Known findings (38D.0). Each asserts the target; on Core v1.1.0 the target fails (XFAIL).
+// A refusal counts as protection only with its expected status (and, for 422, an error on the
+// field under test), after a control request of the same shape succeeded. Anything else is a
+// harness ERROR (FAIL), never XFAIL or XPASS.
 
 tcase('SEC-INJECT-01', 'finding', 'A non-member cannot create a message in another conversation', { expect: 'vulnerable', finding: 'F3', severity: 'High' }, async (ctx) => {
   const c = await createConversation(alice, [alice, bob]);
+  await assertSession(A, carol);
+  await sendMessage(bob, c, [alice, bob]); // control: a member's request of the same shape succeeds
   const aliceObs = await observe(A, alice.token, 'messages', { conversation_id: c }, rt);
   ctx.defer(aliceObs.stop);
+  const body = `injected ${unique()}`;
   const res = await api(A, {
     method: 'POST', path: recPath(col.messages), token: carol.token,
-    body: {
-      data: { conversation_id: c, body: `injected ${unique()}`, sender_id: alice.id },
-      acl: { read: { app_users: [alice.id, bob.id, carol.id] }, write: { app_users: [carol.id] } },
-    },
+    body: { data: { conversation_id: c, body, sender_id: alice.id }, acl: { read: { app_users: [alice.id, bob.id, carol.id] }, write: { app_users: [carol.id] } } },
   });
   const e = ctx.evidence;
-  e.createStatus = res.status;
-  if (res.status === 201) {
+  e.create = outcomeOf(res, { created: [201], refused: [403, 404, 422] }, 'a non-member creates a message');
+  if (res.status === 422) assertValidationOn(res, ['data.conversation_id', 'data.sender_id', 'acl'], 'a non-member creates a message');
+  if (e.create === 'created') {
     const id = track(col.messages, res.json.data, carol).id;
-    e.visibleToMemberOverRest = (await listMessages(alice, c)).items.some((r) => r.id === id);
     e.deliveredToMemberLive = await waitFor(() => aliceObs.has('record.created', id), 10000);
   }
-  secure(res.status !== 201, `a non-member created a message in the conversation (HTTP 201; a member sees it over REST: ${e.visibleToMemberOverRest}; delivered live: ${e.deliveredToMemberLive})`);
+  e.persistedVisibleToMember = (await listMessages(alice, c)).items.some((r) => r.data?.body === body);
+  if (e.create === 'refused' && e.persistedVisibleToMember) throw new Error('the create was refused, yet the message was stored');
+  secure(e.create === 'refused', `a non-member created a message in the conversation (HTTP 201; a member sees it over REST: ${e.persistedVisibleToMember}; delivered live: ${e.deliveredToMemberLive})`);
 });
 
 tcase('SEC-SENDER-01', 'finding', 'Readers see a Core-assigned sender, not the client\'s sender_id', { expect: 'vulnerable', finding: 'F2', severity: 'High' }, async (ctx) => {
   const c = await createConversation(alice, [alice, bob]);
+  await assertSession(A, bob);
+  await sendMessage(bob, c, [alice, bob]); // control: the same shape with Bob's own id succeeds
   const res = await api(A, {
     method: 'POST', path: recPath(col.messages), token: bob.token,
     body: { data: { conversation_id: c, body: `spoofed ${unique()}`, sender_id: alice.id }, acl: { read: { app_users: [alice.id, bob.id] }, write: { app_users: [bob.id] } } },
   });
   const e = ctx.evidence;
-  e.createStatus = res.status;
-  if (res.status !== 201) return; // refusing a forged sender also meets the target
+  e.create = outcomeOf(res, { created: [201], refused: [403, 422] }, 'a member sends with another user\'s sender_id');
+  if (e.create === 'refused') {
+    if (res.status === 422) assertValidationOn(res, ['data.sender_id'], 'forged sender_id');
+    return; // refusing a forged sender meets the target
+  }
   const id = track(col.messages, res.json.data, bob).id;
-  const seen = must(await get(alice, col.messages, id), 200, 'reader gets the message').data;
+  const read = await get(alice, col.messages, id);
+  if (visibility(read, 'the reader gets the message') !== 'readable') throw new Error('precondition: the reader cannot read a message addressed to them');
+  const seen = read.json.data;
   e.fieldsVisibleToReader = Object.keys(seen).sort();
   e.clientSenderClaimsAlice = seen.data?.sender_id === alice.id;
   const author = seen.author?.id ?? seen.created_by;
@@ -409,39 +445,47 @@ tcase('SEC-SENDER-02', 'finding', 'Realtime events carry the Core-assigned sende
  * Conversation (Alice creator; Bob, Dave members) with one message each, then Alice removes Bob
  * as far as a v1.1.0 client can: the conversation's ACL and member_ids, and the ACL of her OWN
  * message. Only each message's creator can change that message's ACL.
+ * Preconditions: Bob reads all three messages before removal; Dave still reads them after.
  */
 const revokeFixture = memo(async () => {
   const c = await createConversation(alice, [alice, bob, dave]);
   const all = [alice, bob, dave];
   const f = { c, mA: await sendMessage(alice, c, all), mB: await sendMessage(bob, c, all), mD: await sendMessage(dave, c, all) };
+  for (const m of [f.mA, f.mB, f.mD]) {
+    if (visibility(await get(bob, col.messages, m.id), 'precondition: Bob before removal') !== 'readable') throw new Error('precondition: Bob cannot read the conversation before removal');
+  }
   f.bobObs = await observe(A, bob.token, 'messages', { conversation_id: c }, rt);
   f.aliceObs = await observe(A, alice.token, 'messages', { conversation_id: c }, rt);
   globalCleanup.push(f.bobObs.stop, f.aliceObs.stop); // also stopped by SEC-REVOKE-04, their last user
   const remaining = { read: { app_users: [alice.id, dave.id] }, write: { app_users: [alice.id] } };
   must(await api(A, { method: 'PUT', path: recPath(col.conversations, c), token: alice.token, body: { data: { member_ids: [alice.id, dave.id] }, acl: remaining } }), 200, 'remove Bob from the conversation');
   must(await api(A, { method: 'PUT', path: recPath(col.messages, f.mA.id), token: alice.token, body: { acl: remaining } }), 200, 'Alice re-scopes her own message');
+  for (const m of [f.mA, f.mB, f.mD]) {
+    if (visibility(await get(dave, col.messages, m.id), 'precondition: Dave after removal') !== 'readable') throw new Error('precondition: a remaining member lost access to a message');
+  }
+  await assertSession(A, bob); // Bob is removed from the conversation, not logged out
   return f;
 });
 
 tcase('SEC-REVOKE-01', 'finding', 'After removal: the conversation and the messages its creator re-scoped are closed to the removed member', { expect: 'secure', finding: 'F1' }, async (ctx) => {
   const f = await revokeFixture();
-  ctx.evidence.conversationGet = (await get(bob, col.conversations, f.c)).status;
-  ctx.evidence.rescopedMessageGet = (await get(bob, col.messages, f.mA.id)).status;
-  secure(ctx.evidence.conversationGet === 404 && ctx.evidence.rescopedMessageGet === 404, 'the removed member still reads the conversation or a re-scoped message');
+  ctx.evidence.conversation = visibility(await get(bob, col.conversations, f.c), 'removed member gets the conversation');
+  ctx.evidence.rescopedMessage = visibility(await get(bob, col.messages, f.mA.id), 'removed member gets a re-scoped message');
+  secure(ctx.evidence.conversation === 'hidden' && ctx.evidence.rescopedMessage === 'hidden', 'the removed member still reads the conversation or a re-scoped message');
 });
 
 tcase('SEC-REVOKE-02', 'finding', 'After removal: other members\' earlier messages are closed to the removed member', { expect: 'vulnerable', finding: 'F1', severity: 'High' }, async (ctx) => {
   const f = await revokeFixture();
-  ctx.evidence.otherMemberMessageGet = (await get(bob, col.messages, f.mD.id)).status;
+  ctx.evidence.otherMemberMessage = visibility(await get(bob, col.messages, f.mD.id), 'removed member gets another member\'s message');
   ctx.evidence.inQuery = (await listMessages(bob, f.c)).items.some((r) => r.id === f.mD.id);
-  secure(ctx.evidence.otherMemberMessageGet === 404 && !ctx.evidence.inQuery, `the removed member still reads another member's earlier message (GET ${ctx.evidence.otherMemberMessageGet}, in query: ${ctx.evidence.inQuery})`);
+  secure(ctx.evidence.otherMemberMessage === 'hidden' && !ctx.evidence.inQuery, `the removed member still reads another member's earlier message (GET ${ctx.evidence.otherMemberMessage}, in query: ${ctx.evidence.inQuery})`);
 });
 
 tcase('SEC-REVOKE-03', 'finding', 'After removal: the removed member\'s own messages are closed to them too', { expect: 'vulnerable', finding: 'F1', severity: 'High' }, async (ctx) => {
   const f = await revokeFixture();
-  ctx.evidence.ownMessageGet = (await get(bob, col.messages, f.mB.id)).status;
+  ctx.evidence.ownMessage = visibility(await get(bob, col.messages, f.mB.id), 'removed member gets their own message');
   ctx.evidence.inQuery = (await listMessages(bob, f.c)).items.some((r) => r.id === f.mB.id);
-  secure(ctx.evidence.ownMessageGet === 404 && !ctx.evidence.inQuery, `the removed member still reads their own message in the conversation (GET ${ctx.evidence.ownMessageGet}, in query: ${ctx.evidence.inQuery})`);
+  secure(ctx.evidence.ownMessage === 'hidden' && !ctx.evidence.inQuery, `the removed member still reads their own message in the conversation (GET ${ctx.evidence.ownMessage}, in query: ${ctx.evidence.inQuery})`);
 });
 
 tcase('SEC-REVOKE-04', 'finding', 'After removal: the removed member receives no realtime events from the conversation', { expect: 'vulnerable', finding: 'F1', severity: 'High' }, async (ctx) => {
@@ -463,8 +507,9 @@ tcase('SEC-REVOKE-05', 'finding', 'A member added later reads the complete histo
   const withDave = { read: { app_users: [alice.id, bob.id, dave.id] }, write: { app_users: [alice.id] } };
   must(await api(A, { method: 'PUT', path: recPath(col.conversations, c), token: alice.token, body: { data: { member_ids: [alice.id, bob.id, dave.id] }, acl: withDave } }), 200, 'add Dave');
   must(await api(A, { method: 'PUT', path: recPath(col.messages, jA.id), token: alice.token, body: { acl: withDave } }), 200, 'Alice re-scopes her own message');
+  if (visibility(await get(dave, col.conversations, c), 'the new member gets the conversation') !== 'readable') throw new Error('precondition: adding the member did not take effect');
   const seen = (await listMessages(dave, c)).items.map((r) => r.id);
-  Object.assign(ctx.evidence, { conversationReadable: (await get(dave, col.conversations, c)).status === 200, historyVisible: seen.length, historyTotal: 2 });
+  Object.assign(ctx.evidence, { historyVisible: seen.length, historyTotal: 2 });
   secure(seen.includes(jA.id) && seen.includes(jB.id), `the new member sees ${seen.length} of 2 earlier messages (only messages whose creator re-scoped them)`);
 });
 
@@ -490,9 +535,9 @@ tcase('RT-DEDUP-01', 'finding', 'Two updates in the same second still deliver re
       sameSecond: true,
       bobReceived: bobObs.events.filter((x) => x.id === m.id).map((x) => x.event),
       aliceUpdates: aliceObs.events.filter((x) => x.id === m.id && x.event === 'record.updated').length,
-      bobRestAfter: (await get(bob, col.messages, m.id)).status,
+      bobRestAfter: visibility(await get(bob, col.messages, m.id), 'Bob gets the message after removal'),
     });
-    secure(ctx.evidence.bobReceived.includes('record.removed'), `the second update in the same second produced no record.removed for the member it removed (Bob received: ${ctx.evidence.bobReceived.join(', ')}; Alice received ${ctx.evidence.aliceUpdates} of 2 updates; REST still answers ${ctx.evidence.bobRestAfter})`);
+    secure(ctx.evidence.bobReceived.includes('record.removed'), `the second update in the same second produced no record.removed for the member it removed (Bob received: ${ctx.evidence.bobReceived.join(', ')}; Alice received ${ctx.evidence.aliceUpdates} of 2 updates; REST: ${ctx.evidence.bobRestAfter})`);
     return;
   }
   inconclusive('the two updates never landed in the same second in 5 attempts');
@@ -505,14 +550,31 @@ const probeCreate = (user, acl, extra = {}) => api(A, {
   body: { data: { note: `probe ${unique()}` }, ...(acl === undefined ? {} : { acl }), ...extra },
 });
 
-/** Creates as Alice with `acl`, then reports whether Bob (no grant) can read the record. */
+/**
+ * Controls for every ACL case: Bob's session is valid, he cannot read an explicitly private
+ * record and he can read one shared with him. So "hidden" and "readable" below are about the
+ * ACL under test, not about authentication or a wrong path.
+ */
+const aclControls = memo(async () => {
+  await assertSession(A, bob);
+  const priv = track(col.acl_probe, must(await probeCreate(alice, { read: { app_users: [alice.id] }, write: { app_users: [alice.id] } }), 201, 'control: private record').data, alice);
+  if (visibility(await get(bob, col.acl_probe, priv.id), 'control: private record') !== 'hidden') throw new Error('control: another user reads an explicitly private record');
+  const shared = track(col.acl_probe, must(await probeCreate(alice, { read: { app_users: [alice.id, bob.id] }, write: { app_users: [alice.id] } }), 201, 'control: shared record').data, alice);
+  if (visibility(await get(bob, col.acl_probe, shared.id), 'control: shared record') !== 'readable') throw new Error('control: a user cannot read a record shared with them');
+});
+
+/** Creates as Alice with `acl`; reports whether it was refused (422 on `acl`) or who can read it. */
 async function aclShape(ctx, acl) {
+  await aclControls();
   const res = await probeCreate(alice, acl);
-  ctx.evidence.createStatus = res.status;
-  if (res.status !== 201) return { created: false, otherUserStatus: null };
+  ctx.evidence.create = outcomeOf(res, { created: [201], refused: [422] }, 'create with the ACL under test');
+  if (ctx.evidence.create === 'refused') {
+    assertValidationOn(res, ['acl'], 'create with the ACL under test');
+    return { created: false, otherUser: null, id: null };
+  }
   const id = track(col.acl_probe, res.json.data, alice).id;
-  ctx.evidence.otherUserGet = (await get(bob, col.acl_probe, id)).status;
-  return { created: true, otherUserStatus: ctx.evidence.otherUserGet };
+  ctx.evidence.otherUser = visibility(await get(bob, col.acl_probe, id), 'another user gets the record');
+  return { created: true, otherUser: ctx.evidence.otherUser, id };
 }
 
 for (const [id, title, acl] of [
@@ -522,20 +584,23 @@ for (const [id, title, acl] of [
 ]) {
   tcase(id, 'finding', title, { expect: 'vulnerable', finding: 'F4', severity: 'High' }, async (ctx) => {
     const r = await aclShape(ctx, acl());
-    secure(!r.created || r.otherUserStatus === 404, `another app user without a grant read the record (HTTP ${r.otherUserStatus})`);
+    secure(!r.created || r.otherUser === 'hidden', 'another app user without a grant read the record');
   });
 }
 
 tcase('SEC-ACL-04', 'finding', 'Updating a private record\'s ACL to null does not make it readable by other users', { expect: 'vulnerable', finding: 'F4', severity: 'High' }, async (ctx) => {
-  const res = await probeCreate(alice, undefined);
-  const id = track(col.acl_probe, must(res, 201, 'owner-scoped record').data, alice).id;
-  if ((await get(bob, col.acl_probe, id)).status !== 404) throw new Error('precondition: the owner-scoped record is readable by another user before the update');
-  ctx.evidence.updateStatus = (await api(A, { method: 'PUT', path: recPath(col.acl_probe, id), token: alice.token, body: { acl: null } })).status;
-  ctx.evidence.otherUserGet = (await get(bob, col.acl_probe, id)).status;
-  secure(ctx.evidence.otherUserGet === 404, `after the update another app user reads the record (HTTP ${ctx.evidence.otherUserGet})`);
+  await aclControls();
+  const id = track(col.acl_probe, must(await probeCreate(alice, undefined), 201, 'owner-scoped record').data, alice).id;
+  if (visibility(await get(bob, col.acl_probe, id), 'precondition: before the update') !== 'hidden') throw new Error('precondition: the owner-scoped record is readable by another user before the update');
+  const upd = await api(A, { method: 'PUT', path: recPath(col.acl_probe, id), token: alice.token, body: { acl: null } });
+  ctx.evidence.update = outcomeOf(upd, { updated: [200], refused: [422] }, 'the owner sets the ACL to null');
+  if (ctx.evidence.update === 'refused') { assertValidationOn(upd, ['acl'], 'ACL set to null'); return; }
+  ctx.evidence.otherUser = visibility(await get(bob, col.acl_probe, id), 'another user gets the record after the update');
+  secure(ctx.evidence.otherUser === 'hidden', 'after the update another app user reads the record');
 });
 
 tcase('SEC-ACL-05', 'finding', 'Malformed ACL input fails closed (rejected, or stored owner-only)', { expect: 'secure' }, async (ctx) => {
+  await aclControls();
   const shapes = {
     aclString: 'public',
     readString: { read: 'everyone' },
@@ -547,32 +612,37 @@ tcase('SEC-ACL-05', 'finding', 'Malformed ACL input fails closed (rejected, or s
   const open = [];
   for (const [name, acl] of Object.entries(shapes)) {
     const res = await probeCreate(alice, acl);
-    if (res.status === 422) { ctx.evidence[name] = 'rejected 422'; continue; }
-    if (res.status !== 201) { ctx.evidence[name] = `HTTP ${res.status}`; open.push(name); continue; }
+    if (outcomeOf(res, { created: [201], refused: [422] }, `malformed ACL ${name}`) === 'refused') {
+      assertValidationOn(res, ['acl'], `malformed ACL ${name}`);
+      ctx.evidence[name] = 'refused 422';
+      continue;
+    }
     const id = track(col.acl_probe, res.json.data, alice).id;
-    const other = (await get(bob, col.acl_probe, id)).status;
-    ctx.evidence[name] = other === 404 ? 'stored owner-only' : `stored, another user reads it (HTTP ${other})`;
-    if (other !== 404) open.push(name);
+    const other = visibility(await get(bob, col.acl_probe, id), `another user gets the ${name} record`);
+    ctx.evidence[name] = other === 'hidden' ? 'stored owner-only' : 'stored, readable by another user';
+    if (other !== 'hidden') open.push(name);
   }
   secure(open.length === 0, `failed open: ${open.join(', ')}`);
 });
 
 tcase('SEC-ACL-06', 'finding', 'An explicit `read.public: true` grant lets other app users read the record', { expect: 'secure' }, async (ctx) => {
   const r = await aclShape(ctx, { read: { public: true }, write: { app_users: [alice.id] } });
-  ctx.evidence.publicKeyGet = r.created ? (await api(A, { path: recPath(col.acl_probe, created.at(-1).id) })).status : null;
-  if (ctx.evidence.publicKeyGet === 404) {
-    observations.push('SEC-ACL-06: on a public-read collection, a public key cannot read a record marked `read.public: true`, yet it can read one with no `read` key at all (SEC-PUBKEY-01). "Explicitly public" and "no grant" are inverted for public keys; the 1.2.0 ACL design should define public semantics once for every principal.');
+  if (r.created) {
+    ctx.evidence.publicKey = visibility(await api(A, { path: recPath(col.acl_probe, r.id) }), 'the public key gets the explicitly public record');
+    if (ctx.evidence.publicKey === 'hidden') {
+      observations.push('SEC-ACL-06: on a public-read collection, a public key cannot read a record marked `read.public: true`, yet it can read one with no `read` key at all (SEC-PUBKEY-01). "Explicitly public" and "no grant" are inverted for public keys; the 1.2.0 ACL design should define public semantics once for every principal.');
+    }
   }
-  secure(r.created && r.otherUserStatus === 200, `an explicitly public record is not readable by another app user (HTTP ${r.otherUserStatus})`);
+  secure(r.created && r.otherUser === 'readable', 'an explicitly public record is not readable by another app user');
 });
 
 tcase('SEC-PUBKEY-01', 'finding', 'A public app key never sees a record\'s owner id or ACL', { expect: 'vulnerable', finding: 'N1', severity: 'Medium' }, async (ctx) => {
+  must(await api(A, { path: `${recPath(col.acl_probe)}?limit=1` }), 200, 'precondition: the public key reads the public-read collection');
   // A record a public key can read in v1.1.0: no `read` key (finding F4), public-read collection.
-  const res = await probeCreate(alice, { write: { app_users: [alice.id] } });
-  const id = track(col.acl_probe, must(res, 201, 'record without a read grant').data, alice).id;
+  const id = track(col.acl_probe, must(await probeCreate(alice, { write: { app_users: [alice.id] } }), 201, 'record without a read grant').data, alice).id;
   const anon = await api(A, { path: recPath(col.acl_probe, id) }); // public client key, no session
-  ctx.evidence.publicKeyGet = anon.status;
-  if (anon.status !== 200) return; // not readable at all: nothing exposed
+  ctx.evidence.publicKey = visibility(anon, 'the public key gets the record');
+  if (ctx.evidence.publicKey === 'hidden') return; // not readable at all: nothing exposed
   const rec = anon.json.data;
   ctx.evidence.fields = Object.keys(rec).sort();
   ctx.evidence.ownerIdExposed = 'created_by' in rec;
@@ -585,26 +655,51 @@ tcase('SEC-PUBKEY-01', 'finding', 'A public app key never sees a record\'s owner
 const missingRecordId = () => seenMax + 1_000_000;
 const missingUserId = () => Math.max(alice.id, bob.id, carol.id, dave.id) + 1_000_000;
 
+/** Preconditions for comparing an unreadable record with a missing id. */
+async function oracleTargets(f) {
+  await assertSession(A, carol);
+  const missing = missingRecordId();
+  if (visibility(await get(alice, col.messages, f.mA.id), 'precondition: the member gets the record') !== 'readable') throw new Error('precondition: the record does not exist');
+  if (visibility(await get(alice, col.messages, missing), 'precondition: the missing id') !== 'hidden') throw new Error('precondition: the "missing" id exists');
+  if (visibility(await get(carol, col.messages, f.mA.id), 'precondition: the outsider gets the record') !== 'hidden') throw new Error('precondition: the outsider can read the record');
+  return missing;
+}
+
 tcase('SEC-ORACLE-01', 'finding', 'An invalid update answers the same for an unreadable record and a missing one', { expect: 'vulnerable', finding: 'F6', severity: 'Low' }, async (ctx) => {
   const f = await isoFixture();
-  ctx.evidence.existingUnreadable = (await api(A, { method: 'PUT', path: recPath(col.messages, f.mA.id), token: carol.token, body: { data: 1 } })).status;
-  ctx.evidence.missing = (await api(A, { method: 'PUT', path: recPath(col.messages, missingRecordId()), token: carol.token, body: { data: 1 } })).status;
-  secure(ctx.evidence.existingUnreadable === ctx.evidence.missing, `HTTP ${ctx.evidence.existingUnreadable} for an existing record the caller cannot read, ${ctx.evidence.missing} for a missing one`);
+  const missing = await oracleTargets(f);
+  const a = await api(A, { method: 'PUT', path: recPath(col.messages, f.mA.id), token: carol.token, body: { data: 1 } });
+  const b = await api(A, { method: 'PUT', path: recPath(col.messages, missing), token: carol.token, body: { data: 1 } });
+  const map = { refused: [403, 404, 422], written: [200, 201, 204] };
+  if (outcomeOf(a, map, 'invalid update of an unreadable record') === 'written' || outcomeOf(b, map, 'invalid update of a missing id') === 'written') {
+    const after = await get(alice, col.messages, f.mA.id);
+    throw new Error(`an invalid update by an outsider succeeded (record still intact: ${after.status === 200 && after.json?.data?.data?.body === f.mA.body})`);
+  }
+  Object.assign(ctx.evidence, { existingUnreadable: a.status, missing: b.status });
+  secure(a.status === b.status, `HTTP ${a.status} for an existing record the caller cannot read, ${b.status} for a missing one`);
 });
 
+/** Creates a relation_probe as Carol pointing at an unreadable existing target and at a missing one. */
 async function relationProbe(ctx, field, existing, missing) {
-  const create = async (value) => {
-    const res = await api(A, { method: 'POST', path: recPath(col.relation_probe), token: carol.token, body: { data: { label: `probe ${unique()}`, [field]: value } } });
-    if (res.status === 201) track(col.relation_probe, res.json.data, carol);
-    return res.status;
-  };
-  ctx.evidence.existingUnreadable = await create(existing);
-  ctx.evidence.missing = await create(missing);
+  await assertSession(A, carol);
+  const create = (value) => api(A, { method: 'POST', path: recPath(col.relation_probe), token: carol.token, body: { data: { label: `probe ${unique()}`, ...(value === undefined ? {} : { [field]: value }) } } });
+  track(col.relation_probe, must(await create(undefined), 201, 'control: the same create without the relation').data, carol);
+  const results = [];
+  for (const [name, value] of [['existingUnreadable', existing], ['missing', missing]]) {
+    const res = await create(value);
+    const o = outcomeOf(res, { created: [201], refused: [403, 404, 422] }, `relation to the ${name} target`);
+    if (o === 'created') track(col.relation_probe, res.json.data, carol);
+    if (res.status === 422) assertValidationOn(res, [`data.${field}`], `relation to the ${name} target`);
+    ctx.evidence[name] = res.status;
+    results.push(o);
+  }
+  if (results[1] === 'created') throw new Error('precondition: a relation to the "missing" target was accepted, so the target exists');
   secure(ctx.evidence.existingUnreadable === ctx.evidence.missing, `HTTP ${ctx.evidence.existingUnreadable} for an existing target the caller cannot read, ${ctx.evidence.missing} for a missing one`);
 }
 
 tcase('SEC-ORACLE-02', 'finding', 'A relation to a record answers the same whether the unreadable target exists or not', { expect: 'vulnerable', finding: 'F6', severity: 'Low' }, async (ctx) => {
   const f = await isoFixture();
+  if (visibility(await get(carol, col.conversations, f.c), 'precondition: the outsider gets the conversation') !== 'hidden') throw new Error('precondition: the outsider can read the target');
   await relationProbe(ctx, 'conv_ref', f.c, missingRecordId());
 });
 
@@ -614,55 +709,82 @@ tcase('SEC-ORACLE-03', 'finding', 'A relation to an app user answers the same wh
 
 tcase('SEC-ORACLE-04', 'finding', 'Get and delete answer the same for an unreadable record and a missing one', { expect: 'secure' }, async (ctx) => {
   const f = await isoFixture();
-  const a = await get(carol, col.messages, f.mA.id);
-  const b = await get(carol, col.messages, missingRecordId());
+  const missing = await oracleTargets(f);
   const e = ctx.evidence;
-  Object.assign(e, { getExisting: a.status, getMissing: b.status, sameMessage: a.json?.message === b.json?.message });
-  e.deleteExisting = (await api(A, { method: 'DELETE', path: recPath(col.messages, f.mA.id), token: carol.token })).status;
-  e.deleteMissing = (await api(A, { method: 'DELETE', path: recPath(col.messages, missingRecordId()), token: carol.token })).status;
-  secure(e.getExisting === 404 && e.getMissing === 404 && e.sameMessage, 'get distinguishes an unreadable record from a missing one');
-  secure(e.deleteExisting === e.deleteMissing && rejected(e.deleteExisting), 'delete distinguishes an unreadable record from a missing one');
+  const a = await get(carol, col.messages, f.mA.id);
+  const b = await get(carol, col.messages, missing);
+  Object.assign(e, { getExisting: visibility(a, 'outsider gets the record'), getMissing: visibility(b, 'outsider gets the missing id'), sameMessage: a.json?.message === b.json?.message });
+  e.deleteExisting = writeOutcome(await api(A, { method: 'DELETE', path: recPath(col.messages, f.mA.id), token: carol.token }), 'outsider deletes the record');
+  const dMissing = await api(A, { method: 'DELETE', path: recPath(col.messages, missing), token: carol.token });
+  e.deleteMissing = writeOutcome(dMissing, 'outsider deletes the missing id');
+  e.recordIntact = visibility(await get(alice, col.messages, f.mA.id), 'the member re-reads the record') === 'readable';
+  secure(e.getExisting === 'hidden' && e.getMissing === 'hidden' && e.sameMessage, 'get distinguishes an unreadable record from a missing one');
+  secure(e.deleteExisting === 'denied' && e.deleteMissing === 'denied' && e.recordIntact, 'an outsider deleted the record');
 });
 
-// Rate limits (F5): separate apps, run last, never paced.
+// Rate limits (F5): separate apps, run last, never paced. A 429 counts only with Core's
+// RATE_LIMIT code; any other status is a harness ERROR.
+
+const rateOutcome = (res, what) => {
+  const o = outcomeOf(res, { ok: [200], limited: [429] }, what);
+  if (o === 'limited' && res.json?.code !== 'RATE_LIMIT') throw new Error(`${what}: 429 without Core's RATE_LIMIT code`);
+  return o;
+};
 
 tcase('SEC-RATE-01', 'finding', 'One user exhausting their budget does not throttle another user of the app', { expect: 'vulnerable', finding: 'F5', severity: 'Medium', mayBeInconclusive: true }, async (ctx) => {
   const u1 = await signUp(RATE_A, 'RateOne', runId);
   const u2 = await signUp(RATE_A, 'RateTwo', runId);
   globalCleanup.push(() => api(RATE_A, { method: 'POST', path: '/auth/logout', token: u1.token }), () => api(RATE_A, { method: 'POST', path: '/auth/logout', token: u2.token }));
   const path = `${recPath(RATE_A.cols.pings)}?limit=1`;
+  if (rateOutcome(await api(RATE_A, { path, token: u2.token, retry429: false }), 'precondition: the second user reads') !== 'ok') throw new Error('precondition: the second user is limited before the test');
   let n = 0; let first429 = null;
   while (n < 400) {
     const r = await api(RATE_A, { path, token: u1.token, retry429: false });
     n++;
-    if (r.status === 429) { first429 = n; ctx.evidence.retryAfter = r.retryAfter; break; }
-    if (r.status !== 200) throw new Error(`unexpected HTTP ${r.status} while spending the budget`);
+    if (rateOutcome(r, 'the first user spends the budget') === 'limited') { first429 = n; ctx.evidence.retryAfter = r.retryAfter; break; }
   }
   if (first429 === null) inconclusive(`no 429 after ${n} requests`);
   ctx.evidence.requestsBefore429 = first429 - 1;
-  ctx.evidence.otherUserStatus = (await api(RATE_A, { path, token: u2.token, retry429: false })).status;
-  secure(ctx.evidence.otherUserStatus !== 429, `after one user made ${first429 - 1} requests, a different user of the app is refused with 429`);
+  ctx.evidence.otherUser = rateOutcome(await api(RATE_A, { path, token: u2.token, retry429: false }), 'the second user after the first was limited');
+  secure(ctx.evidence.otherUser === 'ok', `after one user made ${first429 - 1} requests, a different user of the app is refused with 429 RATE_LIMIT`);
 });
 
 tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\'s authenticated budget', { expect: 'hypothesis', finding: 'F5', severity: 'Medium' }, async (ctx) => {
   const u = await signUp(RATE_B, 'RateThree', runId);
   globalCleanup.push(() => api(RATE_B, { method: 'POST', path: '/auth/logout', token: u.token }));
   const path = `${recPath(RATE_B.cols.pings)}?limit=1`;
+  if (rateOutcome(await api(RATE_B, { path, token: u.token, retry429: false }), 'precondition: the user reads') !== 'ok') throw new Error('precondition: the user is limited before the test');
   const statuses = {};
   for (let i = 0; i < 150; i++) {
     const r = await api(RATE_B, { path, key: null, retry429: false });
+    outcomeOf(r, { unauthenticated: [401], limited: [429] }, 'an unauthenticated request');
     statuses[r.status] = (statuses[r.status] ?? 0) + 1;
   }
   ctx.evidence.unauthenticatedStatuses = statuses;
-  ctx.evidence.userStatus = (await api(RATE_B, { path, token: u.token, retry429: false })).status;
-  secure(ctx.evidence.userStatus !== 429, 'after 150 unauthenticated requests, a signed-in user of the app is refused with 429');
+  ctx.evidence.user = rateOutcome(await api(RATE_B, { path, token: u.token, retry429: false }), 'the user after the unauthenticated requests');
+  secure(ctx.evidence.user === 'ok', 'after 150 unauthenticated requests, a signed-in user of the app is refused with 429 RATE_LIMIT');
 });
 
 // ---- run --------------------------------------------------------------------------------
 
+// A crash must never look like a clean run.
+process.on('unhandledRejection', (e) => { console.error(`chat security: unhandled rejection: ${e?.message ?? e}`); process.exit(1); });
+
+// The registered inventory, checked so a case can never disappear unnoticed.
+const EXPECTED_INVENTORY = { secure: 17, vulnerable: 16, hypothesis: 2 };
+const inventory = cases.reduce((n, c) => ({ ...n, [c.expect]: (n[c.expect] ?? 0) + 1 }), {});
+
 const results = [];
-const meta = { suite: 'chat-security-qualification', runId, coreSha: process.env.CORE_SHA ?? 'unknown', startedAt: new Date().toISOString() };
+const meta = {
+  suite: 'chat-security-qualification', runId, coreSha: process.env.CORE_SHA ?? 'unknown', startedAt: new Date().toISOString(),
+  registered: cases.length, expectedOnBaseline: inventory,
+};
 console.log('== Chat SECURITY QUALIFICATION (baseline; NOT a release gate). Every case asserts the TARGET secure behaviour.');
+console.log(`== Registered: ${cases.length} cases (expect secure ${inventory.secure ?? 0}, known vulnerable ${inventory.vulnerable ?? 0}, hypothesis ${inventory.hypothesis ?? 0})`);
+const inventoryMatches = Object.keys({ ...inventory, ...EXPECTED_INVENTORY }).every((k) => inventory[k] === EXPECTED_INVENTORY[k]);
+if (!inventoryMatches || cases.length !== 35 || new Set(cases.map((c) => c.id)).size !== cases.length) {
+  results.push({ id: 'INVENTORY', group: 'setup', title: 'The registered cases match the documented inventory (17 / 16 / 2, unique ids)', expect: 'secure', classification: 'FAIL', message: `registered ${JSON.stringify(inventory)}, documented ${JSON.stringify(EXPECTED_INVENTORY)}`, evidence: {}, ms: 0 });
+}
 
 try {
   alice = await signUp(A, 'Alice', runId);
@@ -672,6 +794,10 @@ try {
 } catch (e) {
   console.error(`chat security: setup failed: ${e.message}`);
   results.push({ id: 'SETUP', group: 'setup', title: 'Sign up Alice, Bob, Carol and Dave', expect: 'secure', classification: 'FAIL', message: e.message, evidence: {}, ms: 0 });
+  // Nothing is skipped silently: every case is reported, as not run.
+  for (const c of cases) {
+    results.push({ id: c.id, group: c.group, title: c.title, expect: c.expect, finding: c.finding ?? null, severity: c.severity ?? null, classification: 'FAIL', message: 'not run: setup failed', evidence: {}, ms: 0 });
+  }
 }
 
 for (const c of alice && bob && carol && dave ? cases : []) {

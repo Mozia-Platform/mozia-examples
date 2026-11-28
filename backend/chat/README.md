@@ -83,6 +83,12 @@ cases (CHAT-03, CHAT-04) use the published `@mozia/js` 0.3.0 live queries.
 
 ## Inventory (35 cases)
 
+**What each case expects on Core v1.1.0:** 17 expect the secure behaviour, 16 expect a known
+vulnerability (XFAIL), and 2 test hypotheses.
+- The suite checks this inventory at start-up.
+- A changed count or a duplicate id is reported as FAIL.
+- If setup fails, every case is reported as FAIL ("not run"), never skipped silently.
+
 | Case | Expected on v1.1.0 | Target behaviour |
 |---|---|---|
 | CHAT-01 | PASS | messages persist; both members read the full history, newest first |
@@ -120,6 +126,30 @@ cases (CHAT-03, CHAT-04) use the published `@mozia/js` 0.3.0 live queries.
 | SEC-ORACLE-04 | PASS | get and delete answer the same for unreadable and missing records |
 | SEC-RATE-01 | XFAIL F5 (may be INCONCLUSIVE) | one user exhausting their budget does not throttle another |
 | SEC-RATE-02 | hypothesis F5 | unauthenticated requests do not consume the app's budget |
+
+## How responses are interpreted
+
+**Rule:** a response counts as evidence only when its status is in the endpoint's expected list.
+
+| Situation | Classification |
+|---|---|
+| Expected success (`201`/`200`) where the target forbids it | the vulnerability reproduced: XFAIL (or FAIL for a case expected to be secure) |
+| Expected refusal (`403`/`404`, or a `422` whose errors name the field under test) | protection verified: PASS (or XPASS for a documented vulnerability) |
+| Any other status: `401` on an authenticated call, `429` left after pacing retries, `5xx`, a `422` about another field, a refusal that was nonetheless persisted | **ERROR, classified FAIL.** It is never XFAIL, XPASS or PASS. |
+
+**Controls and preconditions before every security comparison:**
+- **Valid sessions:** `/auth/me` answers 200 with the expected id.
+- **Real targets:** the target record exists and a member can read it, so a 404 for the
+  attacker is about access, not a wrong path.
+- **Missing ids:** a "missing" id is really missing.
+- **Valid request shape:** a request of the same shape succeeds for a legitimate caller.
+- **ACL baselines:** another user cannot read an explicitly private record and can read one
+  shared with them.
+- **Rate limits:** each user is unthrottled before the rate tests. A 429 counts only with
+  Core's `RATE_LIMIT` code.
+
+**Writes:** unexpected successful writes are checked for their persisted effect. A refused
+write that was stored anyway is an ERROR.
 
 ## Running
 
