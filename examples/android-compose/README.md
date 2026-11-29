@@ -10,7 +10,7 @@ through the SDK.
   `local.properties`.
 - **An emulator or device running Android 7.0 (API 24) or newer.** Tested on an API 36 emulator
   (see Acceptance).
-- **The shared backend:** a local Mozia Core v1.1.1, provisioned with
+- **The shared backend:** a local Mozia Core v1.1.2, provisioned with
   `npm run provision` (see [`../../backend`](../../backend/README.md)).
 
 **Toolchain:**

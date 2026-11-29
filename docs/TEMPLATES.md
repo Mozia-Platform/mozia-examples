@@ -2,7 +2,8 @@
 
 Read-only research, 2026-11-28. Nothing was built, run or requested over HTTP.
 
-> **Researched against Core v1.1.0.** The examples now pin Core **v1.1.1** (`ce323e4`). All
+> **Researched against Core v1.1.0.** The examples now pin Core **v1.1.2** (`e514efc`); this
+> document was not re-researched for 1.1.2. All
 > `CORE/` evidence and line numbers below are from v1.1.0 (`d0b4a8c`) and were not re-numbered.
 > What 1.1.1 changes for this document (statements that became false are corrected inline and
 > marked "1.1.1"):

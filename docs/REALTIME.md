@@ -2,8 +2,8 @@
 
 **CI acceptance:** `backend/realtime/smoke.mjs` runs in the `core-integration` job (see [CI.md](CI.md)) against the pinned Core with PostgreSQL 16, Reverb and a database queue worker. Its cases and first run (Core v1.1.0) are in the "CI smoke" section at the end. It later passed 8/8 against Core 1.1.1 RC2 (`1b0e3b1`, the same runtime code as the v1.1.1 release); the run on the v1.1.1 pin itself skipped it because no realtime path changed.
 
-> **Researched against Core v1.1.0 (`d0b4a8c`).** The examples now pin v1.1.1 (`ce323e4`). Line
-> references below are to v1.1.0. What 1.1.1 changes here:
+> **Researched against Core v1.1.0 (`d0b4a8c`).** The examples now pin v1.1.2 (`e514efc`); this
+> page was not re-researched for 1.1.2. Line references below are to v1.1.0. What 1.1.1 changes here:
 > - **§1.7(1) fixed:** the realtime snapshot now carries `created_by`, so a creator is
 >   recognised in realtime as over REST.
 > - **§1.7(2) fixed (N3):** each write has its own event id; two updates in the same second are

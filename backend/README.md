@@ -1,13 +1,13 @@
-# Shared backend: Mozia Tasks on a local Mozia Core v1.1.1
+# Shared backend: Mozia Tasks on a local Mozia Core v1.1.2
 
 Every example talks to the same local backend: one Mozia app with a `tasks` collection and three
 demo app users. It runs on **your own** Mozia Core. There's no hosted service, and no
 production server is ever involved.
 
-## 1. Run Mozia Core v1.1.1
+## 1. Run Mozia Core v1.1.2
 
 **Requirements:**
-- Mozia Core **v1.1.1** (tag `v1.1.1`, commit `ce323e4`), the release CI pins in
+- Mozia Core **v1.1.2** (tag `v1.1.2`, commit `e514efc`), the release CI pins in
   `.circleci/continue.yml`;
 - **PostgreSQL 16**, the engine Core supports;
 - PHP 8.2+ and Composer, or Docker.
@@ -86,7 +86,7 @@ write it"), so each user sees only their own tasks, and the apps don't set any A
 user reading or changing that record gets `404`.
 
 Server keys other than the master key don't read or list app users' owner-scoped records
-either: on Core 1.1.1 such a key reads only records with no `read` grant, and every record an
+either: since Core 1.1.1 such a key reads only records with no `read` grant, and every record an
 app user creates carries one. The creator reads them through their own session.
 
 ## Reset
@@ -99,7 +99,22 @@ a step fails after login, the CLI token is still revoked.
 `php artisan migrate`, then repeat the administrator step and provisioning. Never do this on
 a server you care about.
 
-## Known behaviour of Mozia Core 1.1.1 (relevant to the examples)
+## Known behaviour of Mozia Core 1.1.2 (relevant to the examples)
+
+**New in 1.1.2:**
+- **Write receipts:** a create or update whose caller may not read the written record answers
+  `{id, app_id, collection_id, readable: false, created_at, updated_at}` with no `data`. Owner
+  writes through a session, like the Tasks journey, still get the record.
+- **Numeric keys:** a `data` map with sparse or 1-based numeric keys now comes back as an object.
+  A record whose fields are all hidden from the caller, or whose keys are exactly `0..n-1`,
+  still comes back as a JSON list.
+- **Relations:**
+  - deleting a record that a relation still references can answer `409
+    RELATION_DELETE_RESTRICTED`;
+  - an app user may name in a relation only themselves, the record's ACL grantees and app
+    users already on records they can read. Any other app-user id answers like a missing user.
+
+**Also (since 1.1.1):**
 
 - **Wrong password:** login answers `422 VALIDATION_ERROR` ("The provided credentials are
   incorrect."), not 401.
