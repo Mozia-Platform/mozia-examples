@@ -14,11 +14,13 @@
 // One relay instance per app: membership and duplicate-send caches live in this process.
 
 export class RelayError extends Error {
-  constructor(status, code, message, { retryAfter } = {}) {
+  /** `field` names the input a 422 is about; the HTTP layer answers it as `errors.<field>`. */
+  constructor(status, code, message, { retryAfter, field } = {}) {
     super(message);
     this.status = status;
     this.code = code;
     this.retryAfter = retryAfter;
+    this.field = field;
   }
 }
 

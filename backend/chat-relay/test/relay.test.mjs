@@ -123,6 +123,8 @@ test('a failed rewrite answers pending and resumes after a restart', async () =>
 test('input is validated before anything is written', async () => {
   const { core, relay } = await setup();
   const before = core.calls.length;
+  // Each 422 names the input it is about (answered as errors.<field> over HTTP).
+  await assert.rejects(relay.sendMessage(alice, 1, { body: '' }), (e) => e.status === 422 && e.field === 'body');
   await rejects(relay.createConversation(alice, { title: '' }), 422, 'VALIDATION_ERROR');
   await rejects(relay.createConversation(alice, { title: 'x', member_ids: 'everyone' }), 422, 'VALIDATION_ERROR');
   await rejects(relay.sendMessage(alice, 'abc', { body: 'x' }), 422, 'VALIDATION_ERROR');
