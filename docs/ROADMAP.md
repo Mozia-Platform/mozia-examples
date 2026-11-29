@@ -63,7 +63,8 @@ duplicate backends.
 ## Release gates (before any example is called "working")
 
 1. **Real backend:**
-   - it passes its template contract against a real Core v1.1.0 (or the approved patch);
+   - it passes its template contract against a real Core v1.1.1, the release CI pins (or the
+     approved patch);
    - no mocks in the acceptance path.
 2. **CI:** the platform's build job is green on CircleCI. Core-backed suites are green after
    approval.
@@ -74,6 +75,8 @@ duplicate backends.
 5. **Security:** public client key only; secure token storage; no secrets in git
    (`scripts/check-secrets.sh`); debug-only cleartext.
 6. **Core defects tracked:**
-   - mozia-core#26 (required fields): the apps validate in the client until Core v1.1.1;
+   - mozia-core#26 (required fields): fixed in Core v1.1.1 (a missing, `null`, empty or
+     whitespace required value on create answers `422`); the apps still validate the title in
+     the client, so the message is shown before a request is sent;
    - mozia-core#27 (DevTools Event Inspector).
 7. **The public website and docs** change only after 1–6, with separate approval.

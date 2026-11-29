@@ -9,7 +9,7 @@ A small task list for the browser, built on the published
 ## Run it
 
 1. **Prepare the shared backend** in [`../../backend`](../../backend/README.md): a local
-   Mozia Core v1.1.0, then `npm run provision`. Provisioning writes this example's
+   Mozia Core v1.1.1, then `npm run provision`. Provisioning writes this example's
    `.env.local`.
 2. **Start the app:**
    ```bash
