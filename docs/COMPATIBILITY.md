@@ -1,6 +1,8 @@
 # SDK compatibility for the Mozia Tasks examples
 
-The backend for every row is Mozia Core v1.1.0.
+The backend for every row is Mozia Core v1.1.1 (`ce323e4`), the release CI pins. The browser
+contract ran against v1.1.1 in CI; the Android emulator acceptance ran against v1.1.0 and
+has not been re-run on v1.1.1.
 
 **Sources:**
 - the published packages: npm `@mozia/js` 0.3.0 and `@mozia/react-native` 0.2.0; pub.dev

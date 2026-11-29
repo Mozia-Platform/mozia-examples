@@ -1,13 +1,14 @@
-# Shared backend: Mozia Tasks on a local Mozia Core v1.1.0
+# Shared backend: Mozia Tasks on a local Mozia Core v1.1.1
 
 Every example talks to the same local backend: one Mozia app with a `tasks` collection and three
 demo app users. It runs on **your own** Mozia Core. There's no hosted service, and no
 production server is ever involved.
 
-## 1. Run Mozia Core v1.1.0
+## 1. Run Mozia Core v1.1.1
 
 **Requirements:**
-- Mozia Core **v1.1.0** (tag `v1.1.0`);
+- Mozia Core **v1.1.1** (tag `v1.1.1`, commit `ce323e4`), the release CI pins in
+  `.circleci/continue.yml`;
 - **PostgreSQL 16**, the engine Core supports;
 - PHP 8.2+ and Composer, or Docker.
 
@@ -84,8 +85,9 @@ Core makes every record an app user creates **owner-scoped** ("only its creator 
 write it"), so each user sees only their own tasks, and the apps don't set any ACL. Another
 user reading or changing that record gets `404`.
 
-Server keys don't list app users' owner-scoped records either; the creator reads them through
-their own session.
+Server keys other than the master key don't read or list app users' owner-scoped records
+either: on Core 1.1.1 such a key reads only records with no `read` grant, and every record an
+app user creates carries one. The creator reads them through their own session.
 
 ## Reset
 
@@ -97,12 +99,15 @@ a step fails after login, the CLI token is still revoked.
 `php artisan migrate`, then repeat the administrator step and provisioning. Never do this on
 a server you care about.
 
-## Known behaviour of Mozia Core 1.1.0 (relevant to the examples)
+## Known behaviour of Mozia Core 1.1.1 (relevant to the examples)
 
 - **Wrong password:** login answers `422 VALIDATION_ERROR` ("The provided credentials are
   incorrect."), not 401.
 - **Rate limits:** app-user sign-up is limited to 5 per minute per IP and app (10 per IP),
-  and login to 15 per minute per IP. Too many requests answer `429 RATE_LIMIT`.
-- **Empty required strings:** a required string field rejects a **missing** value with
-  `422`, but stores an empty string (`""`) or `null` as `null`. The examples validate the
-  title themselves before sending it.
+  and failed logins to 15 per minute per IP. Other app requests are counted per signed-in
+  user or key (120 per minute by default), under an app-wide ceiling (6000 per minute);
+  requests that fail authentication are counted per IP (60 per minute). Too many requests
+  answer `429 RATE_LIMIT`.
+- **Required fields:** since Core 1.1.1 a required field that is missing, `null`, empty or
+  whitespace on create answers `422` (mozia-core#26). Core 1.1.0 stored `""` and `null` as
+  `null`. The examples still validate the title themselves before sending it.

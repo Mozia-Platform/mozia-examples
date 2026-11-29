@@ -1,6 +1,29 @@
 # Template and capability matrix: Mozia Core v1.1.0 
 
 Read-only research, 2026-11-28. Nothing was built, run or requested over HTTP.
+
+> **Researched against Core v1.1.0.** The examples now pin Core **v1.1.1** (`ce323e4`). All
+> `CORE/` evidence and line numbers below are from v1.1.0 (`d0b4a8c`) and were not re-numbered.
+> What 1.1.1 changes for this document (statements that became false are corrected inline and
+> marked "1.1.1"):
+> - **Owner-default ACL (F4): unchanged in effect.** An app-user create with no ACL is still
+>   owner-only. New: an app-user ACL that names no reader gets the owner read grant, and an
+>   app-user update to `acl: null` or an ACL without `read` answers `422`. So app users can no
+>   longer create a record that public keys or non-master server keys can read.
+> - **Rate limits (F5):** counted per app user or key, 120 per minute by default, under an
+>   app-wide ceiling of 6000 per minute; failed authentication is counted per IP, 60 per
+>   minute. The "120 req/min per app" row below described v1.1.0.
+> - **Author identity: still hidden.** `created_by` and `acl` go to the creator, secret and
+>   master keys and managing dashboard members only; since N1 never to public keys. Readers
+>   cannot verify an author.
+> - **Field ACL and public keys (N4):** a public key no longer sees fields hidden from anyone.
+> - **Relation readability (F6):** an app user cannot point a relation at a record they cannot
+>   read (refused like a missing record); relations to `app_users` keep the existence check.
+> - **`on_delete`: still not enforced** in 1.1.1.
+> - **Required fields (mozia-core#26):** fixed; `null`, `""` and whitespace are refused on create.
+> - **Search:** pages are cut before the ACL filter, so short pages can reveal hidden matches,
+>   and the route has no SDK rate limit (see Core `docs/operations/FEATURE_AVAILABILITY.md`,
+>   "Known limitations in Core 1.1.1").
 **VERIFIED** = read in the source at the cited line. **INFERRED** = follows from the cited code but was not exercised. **PROPOSED** = a recommendation, not existing behaviour.
 
 ## Sources and path prefixes
@@ -74,7 +97,7 @@ SDK column legend: ✅ exposed · ⚠️ partial (note) · ❌ not exposed (raw 
 | Owner ACL (default) | Available: an app-user create with no ACL is owner-only read+write (`RecordService.php:181-192`) | no | ✅ | ✅ | ✅ | ✅ | ✅ | Only the creator may change an ACL (`RecordAuthorizationService.php:157-164`). |
 | Shared ACL: list of app users | Available: `acl.read/write.app_users: [ids]` (`Record.php:73-128`; request rules `StoreRecordRequest.php:28-41`) | no | ✅ `acl` option | ✅ | ✅ | ✅ | ✅ | Members can be added later, but only by the record creator (ACL update). |
 | Shared ACL: roles | **Not available for app users.** `acl.*.roles` is evaluated only for dashboard users (`Record.php:473-500`); `canPrincipalRead` for app users checks `created_by` and `app_users` only (`Record.php:89-97`). App roles belong to dashboard members (`App.php:217-230`). | no | — | — | — | — | — | App users have no roles. |
-| Field ACL (hidden/readonly fields) | Available for app users and dashboard users. Keys (public or secret) see all fields (`Record.php:386-416`). | no | ✅ via `acl.field_access` | ✅ | ✅ | ✅ | ✅ | |
+| Field ACL (hidden/readonly fields) | Available for app users and dashboard users. Secret and master keys see all fields (`Record.php:386-416`). **1.1.1 (N4):** a public key is denied every field any entry hides from anyone. | no | ✅ via `acl.field_access` | ✅ | ✅ | ✅ | ✅ | |
 | Relations / `?include=` | Available: types `relation` mode `one/many`, target a collection or `app_users`; includes are ACL-filtered (`CollectionSchemaValidator.php:47-80,91-104`; `RecordRelationResolver.php:56-160,285-323`) | no | ❌ `records.query` builds only where/order/limit/skip/cursor/includeTotal (`JS/index.js:300-316`) | ❌ (JS) | ❌ (`FL/types.dart:255-269`) | ❌ (`IOS/Types.swift:92-107`) | ❌ (`AND/Records.kt:6-24`) | `on_delete` (restrict/nullify/cascade) is **validated but never enforced**: `RecordService::delete` (`:326-360`) does nothing with relations. |
 | Queries, filters, pagination | Available: `$eq $ne $gt $gte $lt $lte $in $nin $regex $exists`, `$or/$and`, nested paths, cursor or skip, `limit` ≤ 1000 (`app/Support/Query/Operators.php:7-16`; `RecordQueryParser.php:13,42,88-132`) | no | ✅ | ✅ | ✅ | ✅ | ✅ | No array-contains operator. Results are ACL-scoped (`RecordService.php:77-123`). `created_at`/`updated_at` are filterable (`RecordQueryBuilder.php:14,417-423`). |
 | Files with ACL | Available: upload ≤ 50 MB, ACL `read.public` / `read/write.app_users` set at upload; default uploader-only (`UploadFileRequest.php:41-52`; `File.php:48-67`) | no | ✅ `options.acl` (`JS/index.d.ts:440`) | ✅ (`RN/src/Mozia.ts:39-44`) | ✅ `acl:` (`FL/files.dart:47-80`) | ⚠️ **no ACL parameter** (`IOS/Files.swift:30`) | ⚠️ **no ACL parameter** (`AND/Files.kt:42-71`) | No file update route (`Modules/Files/routes/api.php:6-10`), so a file ACL cannot change after upload. The file **list** matches only `acl.read.users`, not `app_users` (`FileService.php:52-57`): a file shared via `app_users` is readable by id but missing from the recipient's list. |
@@ -88,8 +111,8 @@ SDK column legend: ✅ exposed · ⚠️ partial (note) · ❌ not exposed (raw 
 | Counters / atomic increments | **Not available.** No `$inc`/increment operator; update is read-merge-write of the JSON (`RecordService.php:265-289`) | no | — | — | — | — | — | Concurrent increments lose updates (INFERRED). A non-owner cannot patch an owner-scoped record at all. |
 | Transactions / inventory guarantees | **Not available to clients.** Each request is one record in one DB transaction (`RecordService.php:199,306,338`). No multi-record transaction, optimistic concurrency, `If-Match` or unique constraint (grep: none; `SchemaIndexManager.php:94` creates non-unique indexes only). | no | — | — | — | — | — | Stock decrements and order totals cannot be guaranteed. |
 | Search | Available: `GET /api/apps/{app}/search?q=` = `data::text ILIKE %q%`, ACL-filtered, collection-gated (`plugins/search/SearchPlugin.php:37-40`; `SearchService.php:53-55,88-110,185-206`) | no | ❌ | ❌ | ❌ | ❌ | ❌ | Substring match only; no ranking or full-text search. |
-| Rate limits | Available: `throttle:sdk` = **120 req/min per app** (all users combined), keyed by app id (`AppServiceProvider.php:144-151`; `config/mozia.php:185-188`). Login, signup and reset have their own limiters (`api.php:16-45`). Realtime: ≤ 50 subscriptions per connection (`RealtimeController.php:99-110`). | — | `retryAfter` on 429 (`JS/index.d.ts:232-233`) | inherits | not checked | not checked | treats 429 as retryable in realtime (`AND/LiveQuery.kt:370-380`) | Heartbeats and subscribes count against the same per-app budget (`routes/platform.php:20`). A multi-user chat exhausts 120/min quickly (INFERRED). Operator-tunable via `MOZIA_RATE_LIMIT_SDK_REQUESTS`. |
-| Author identity on shared records | `created_by` and `acl` are returned **only to the creator**. Other readers get `is_owner: false` (`RecordResource.php:57-68,116-130`). | no | — | — | — | — | — | Any "author/user_id" field in `data` is client-asserted and can be spoofed (INFERRED). |
+| Rate limits | Available. v1.1.0: `throttle:sdk` = **120 req/min per app** (all users combined), keyed by app id (`AppServiceProvider.php:144-151`; `config/mozia.php:185-188`). **1.1.1 (F5):** 120 req/min per app user or key, app ceiling 6000/min, failed authentication 60/min per IP. Login, signup and reset have their own limiters (`api.php:16-45`). Realtime: ≤ 50 subscriptions per connection (`RealtimeController.php:99-110`). | — | `retryAfter` on 429 (`JS/index.d.ts:232-233`) | inherits | not checked | not checked | treats 429 as retryable in realtime (`AND/LiveQuery.kt:370-380`) | Heartbeats and subscribes count against the same per-app budget (`routes/platform.php:20`). A multi-user chat exhausts 120/min quickly (INFERRED). Operator-tunable via `MOZIA_RATE_LIMIT_SDK_REQUESTS`. |
+| Author identity on shared records | `created_by` and `acl` are returned to the creator, secret and master keys and managing dashboard members, not to other app users, who get `is_owner: false` (`RecordResource.php:57-68,116-130`). **1.1.1 (N1):** never to public keys. | no | — | — | — | — | — | Any "author/user_id" field in `data` is client-asserted and can be spoofed (INFERRED). |
 
 ---
 
@@ -103,13 +126,13 @@ Shared prerequisites for every domain: grant collection permissions; define a sc
 - **Core changes:** none for a basic app. Push and scheduled jobs would need push re-enabled and Cloud Code.
 
 ### Blog
-- **Now:** posts and comments with drafts owner-only (default ACL) and published posts made public with `acl.read.public: true`. Requires the collection's `app_user_permissions.read`; anonymous reading needs `public_key_permissions.read`, and a public key sees only records with no read ACL (`RecordService.php:96-101`). Live comments.
+- **Now:** posts and comments with drafts owner-only (default ACL) and published posts made public with `acl.read.public: true`. Requires the collection's `app_user_permissions.read`; anonymous reading needs `public_key_permissions.read`, and a public key sees only records with no read ACL (`RecordService.php:96-101`), so `read.public: true` does not reach it. **1.1.1:** app users can no longer create a record without a read grant, so posts that anonymous readers must see have to be written by a server key with no `read` grant. Live comments.
 - **Limits:** a comment's author cannot be verified by readers (spoofable `data.author`). Comment counts need client queries (`includeTotal`). Moderation by the post author is impossible: they cannot delete others' comments unless each commenter puts them in `acl.write.app_users`. Search is substring only.
 - **Core changes:** a server-stamped author field (or exposing `created_by`), and collection-level rules such as "post owner may delete comments on their post".
 
 ### Chat
 - **Now:** see REALTIME_SDK_SUPPORT.md §5. Conversations and messages with `acl.read.app_users` = members work, and each member receives only the messages they may read.
-- **Core changes:** membership-based ACL inheritance (history for new members, revocation for removed ones), verifiable sender, presence/typing, push, delivery guarantees or replay, and a per-user rate limit.
+- **Core changes:** membership-based ACL inheritance (history for new members, revocation for removed ones), verifiable sender, presence/typing, push, and delivery guarantees or replay. (A per-user rate limit exists since 1.1.1.)
 
 ### E-commerce
 - **Now:** a product catalogue (server-written, public read), a customer-owned cart, a customer-owned order record, and order status updates written by a **secret key on the merchant's own server**, delivered live to the customer.

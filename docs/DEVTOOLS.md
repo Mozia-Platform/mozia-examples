@@ -1,5 +1,10 @@
 # Mozia Core v1.1.0 DevTools: what each page needs and what works
 
+> **Researched against Core v1.1.0.** The examples now pin v1.1.1 (`ce323e4`). Between the
+> two tags, `DevtoolsController`, the `EnsureDevtoolsEnabled` middleware and the DevTools pages
+> under `resources/js/pages/apps/devtools` and `resources/js/devtools` are unchanged; the
+> findings below were not re-checked otherwise.
+
 This is a read-only code review of Core v1.1.0 (`d0b4a8c`). **It was not reproduced in a
 browser.** Tracked in Mozia-Platform/mozia-core#27; the other defects are to be filed
 separately.

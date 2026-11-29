@@ -1,6 +1,21 @@
 # Realtime: Core v1.1.0 and published SDKs
 
-**CI acceptance:** `backend/realtime/smoke.mjs` runs in the `core-integration` job (see [CI.md](CI.md)) against a real Core v1.1.0 with PostgreSQL 16, Reverb and a database queue worker. **It has not run yet**, because the project isn't connected to CircleCI. Its cases are in the "CI smoke" section at the end.
+**CI acceptance:** `backend/realtime/smoke.mjs` runs in the `core-integration` job (see [CI.md](CI.md)) against the pinned Core with PostgreSQL 16, Reverb and a database queue worker. Its cases and first run (Core v1.1.0) are in the "CI smoke" section at the end. It later passed 8/8 against Core 1.1.1 RC2 (`1b0e3b1`, the same runtime code as the v1.1.1 release); the run on the v1.1.1 pin itself skipped it because no realtime path changed.
+
+> **Researched against Core v1.1.0 (`d0b4a8c`).** The examples now pin v1.1.1 (`ce323e4`). Line
+> references below are to v1.1.0. What 1.1.1 changes here:
+> - **§1.7(1) fixed:** the realtime snapshot now carries `created_by`, so a creator is
+>   recognised in realtime as over REST.
+> - **§1.7(2) fixed (N3):** each write has its own event id; two updates in the same second are
+>   two events, and the de-duplication window is 300 s.
+> - **§1.7(5) changed (F5):** requests are counted per app user or key (120 per minute by
+>   default) under an app-wide ceiling (6000 per minute), not 120 per app.
+> - **Delivery re-checks the record as it is now** (N3): a subscriber who lost access since
+>   the write receives `record.removed`, never the old content.
+> - **§5.1 write isolation (F6):** an app user can no longer relate a message to a
+>   conversation they cannot read; a member who can read it can still post (F3 remainder).
+> - **Unchanged:** §1.7(3) and (4), at most once, no replay, `created_by` hidden from other
+>   readers, no membership-derived ACL. See [CHAT_PLAN.md](CHAT_PLAN.md) "Security status".
 
 Read-only research, 2026-11-28. Path prefixes are the same as in [TEMPLATES.md](TEMPLATES.md) (`CORE/` = Core `d0b4a8c`, `JS/`, `RN/`, `FL/`, `IOS/`, `AND/`).
 **VERIFIED** = read in the source at the cited line. **INFERRED** = follows from the cited code but was not exercised. **PROPOSED** = recommendation only.

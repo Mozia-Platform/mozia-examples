@@ -39,7 +39,8 @@
 - **Approving runs the code of that commit, so review the diff first.**
 
 **`core-integration`** starts **one** real Mozia Core per pipeline:
-- Core **v1.1.0** (`d0b4a8c`), checked out read-only;
+- Core **v1.1.1** (`ce323e4`, the `core_sha` pipeline parameter in `.circleci/continue.yml`),
+  checked out read-only;
 - **PostgreSQL 16** (service container), Core, **Reverb** and a **database queue worker**,
   all in one step, because CircleCI ends background processes when a step ends;
 - a one-off administrator with a random password that exists only inside that step;
@@ -181,7 +182,7 @@ The four public values:
 | `select` (small) | **1** per push | automatic |
 | `ci-config-check` (small) | **1–2** | automatic |
 | `web-tasks-build` (medium) | **2** | automatic |
-| `core-integration` (Core v1.1.0 + PostgreSQL 16 + Reverb + worker; 3 suites, 20 tests) | **15–18** per run (about 90 s; the first run on a cold Composer cache cost 18) | approval |
+| `core-integration` (pinned Core + PostgreSQL 16 + Reverb + worker; measured on Core v1.1.0 runs with 3 suites, 20 tests) | **15–18** per run (about 90 s; the first run on a cold Composer cache cost 18) | approval |
 | `android-tasks-build` (large; debug build, 5 unit tests, lint) | **61** on a cold Gradle cache (181 s, pipeline #6). A run that failed on the image's default JDK 21 cost 44. | approval |
 
 A typical push that only touches the web or backend paths costs **about 4–5**, plus about
