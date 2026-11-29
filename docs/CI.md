@@ -26,6 +26,7 @@
 | `examples/android-compose/` | `android-tasks` → `approve-android-tasks-build` → `android-tasks-build` | after **approval** |
 | `examples/electron-chat/` | `electron` → approval → `electron-linux-build` | after **approval** |
 | `examples/react-native/` | `rn-android` → approval → `rn-android-build` | after **approval** |
+| `examples/react-native-chat/` | `rn-chat-android` → approval → `rn-chat-android-build` (the same job, `example: react-native-chat`) | after **approval** |
 | `examples/flutter/` | `flutter-android` → approval → `flutter-android-build` | after **approval** |
 | `backend/`, `examples/javascript-web/`, `backend/realtime/`, `backend/chat/`, `backend/chat-relay/`, `backend/templates/chat/` | `integration` → `approve-core-integration` → `core-integration` | after **approval** |
 | API trigger `full_matrix=true` | `full-matrix` → approval → web build → Core integration → Android build (serialized) | after **approval** |

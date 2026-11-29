@@ -26,6 +26,17 @@ Mozia Core keeps each user's tasks private to them.
 An example is marked working only after it passes the contract against a real Core. SDK
 differences that matter to the examples are in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## Mozia Chat (NOT YET SECURITY-QUALIFIED)
+
+A second app, on a trusted relay in [`backend/chat-relay`](backend/chat-relay/README.md): the
+relay writes, and the apps read through the official SDKs. **The Secure Chat gate is closed.**
+The apps say "Not yet security-qualified", and nothing here should carry private messages.
+
+| App | SDK | Status |
+|---|---|---|
+| [`examples/electron-chat`](examples/electron-chat) | `@mozia/js` 0.3.0 (main process) | Implemented, not yet qualified |
+| [`examples/react-native-chat`](examples/react-native-chat) | `@mozia/react-native` 0.2.0 | Implemented, not yet qualified |
+
 ## Layout
 
 ```

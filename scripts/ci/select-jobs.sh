@@ -46,6 +46,8 @@ flag() { # flag <name> <regex>
   echo ","
   flag rn_android        '^examples/react-native/'
   echo ","
+  flag rn_chat_android   '^examples/react-native-chat/'
+  echo ","
   flag flutter_android   '^examples/flutter/'
   echo ","
   flag ci_config         '^\.circleci/'

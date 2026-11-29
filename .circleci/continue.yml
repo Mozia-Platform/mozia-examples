@@ -13,6 +13,7 @@ parameters:
   chat_relay: { type: boolean, default: false }
   electron: { type: boolean, default: false }
   rn_android: { type: boolean, default: false }
+  rn_chat_android: { type: boolean, default: false }
   flutter_android: { type: boolean, default: false }
   ci_config: { type: boolean, default: false }
   full_matrix: { type: boolean, default: false }
@@ -161,11 +162,15 @@ jobs:
           path: /tmp/electron-lock
           destination: electron-chat-package-lock
 
+  # Both React Native examples (Tasks and Chat): same toolchain, template and checks.
   rn-android-build:
     executor: android
+    parameters:
+      example: { type: string, default: react-native }
+      config: { type: string, default: "node scripts/write-config.mjs ../../backend/.generated/public.env" }
     steps:
       - checkout
-      - run: test -f examples/react-native/package.json || { echo "examples/react-native is missing"; exit 1; }
+      - run: test -f examples/<< parameters.example >>/package.json || { echo "examples/<< parameters.example >> is missing"; exit 1; }
       - run: scripts/ci/install-toolchain.sh node
       # React Native 0.77 is built and supported on JDK 17; the image defaults to 21.
       - run:
@@ -181,36 +186,36 @@ jobs:
       - run:
           name: Dependencies (npm ci once package-lock.json is committed) and Jest
           command: |
-            cd examples/react-native
+            cd examples/<< parameters.example >>
             if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
             npm test -- --ci
       - run:
           name: Bundle configuration, then the Android project from the official 0.77.3 template
           command: |
-            cd examples/react-native
-            node scripts/write-config.mjs ../../backend/.generated/public.env
+            cd examples/<< parameters.example >>
+            << parameters.config >>
             ./prepare-android.sh
       - run:
           name: Debug APK with the JS bundle embedded (no emulator)
-          command: cd examples/react-native/android && ./gradlew --no-daemon --console=plain assembleDebug
+          command: cd examples/<< parameters.example >>/android && ./gradlew --no-daemon --console=plain assembleDebug
       # React Native 0.77 default output; confirm with the first build.
       - run:
           name: Collect the debug APK (debug-signed with this job's throwaway key; not a release)
           command: |
             mkdir -p /tmp/apk
-            cp examples/react-native/android/app/build/outputs/apk/debug/app-debug.apk \
-              "/tmp/apk/mozia-react-native-DEBUG-$(cat /tmp/apk-mode)-${CIRCLE_SHA1:0:7}.apk"
-      # The resolved lockfile, to commit after the first green build (examples/react-native/README.md).
+            cp examples/<< parameters.example >>/android/app/build/outputs/apk/debug/app-debug.apk \
+              "/tmp/apk/mozia-<< parameters.example >>-DEBUG-$(cat /tmp/apk-mode)-${CIRCLE_SHA1:0:7}.apk"
+      # The resolved lockfile, to commit after the first green build (examples/<< parameters.example >>/README.md).
       - run:
           name: Keep the resolved package-lock.json
           when: always
-          command: mkdir -p /tmp/rn-lock && cp examples/react-native/package-lock.json /tmp/rn-lock/ || true
+          command: mkdir -p /tmp/rn-lock && cp examples/<< parameters.example >>/package-lock.json /tmp/rn-lock/ || true
       - store_artifacts:
           path: /tmp/apk
           destination: debug-apk
       - store_artifacts:
           path: /tmp/rn-lock
-          destination: react-native-package-lock
+          destination: << parameters.example >>-package-lock
 
   flutter-android-build:
     executor: android
@@ -372,6 +377,22 @@ workflows:
           type: approval
       - rn-android-build:
           requires: [approve-rn-android-build]
+
+  rn-chat-android:
+    when:
+      and:
+        - not: << pipeline.parameters.full_matrix >>
+        - << pipeline.parameters.rn_chat_android >>
+    jobs:
+      # Heavy (Android SDK / packaging): runs only after a person approves it.
+      - approve-rn-chat-android-build:
+          type: approval
+      - rn-android-build:
+          name: rn-chat-android-build
+          example: react-native-chat
+          # Placeholder public chat values (build-check only), then the app's bundle config.
+          config: "(cd ../.. && scripts/ci/chat-public-env.sh) && node scripts/write-config.mjs ../../backend/.generated/chat-public.env"
+          requires: [approve-rn-chat-android-build]
 
   flutter-android:
     when:
