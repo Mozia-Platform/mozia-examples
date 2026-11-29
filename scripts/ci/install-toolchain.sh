@@ -6,8 +6,8 @@ for tool in "$@"; do
     php)
       sudo apt-get update -qq
       sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-        php8.3-cli php8.3-pgsql php8.3-mbstring php8.3-xml php8.3-curl php8.3-zip php8.3-intl php8.3-bcmath unzip > /tmp/apt-php.log
-      php -m | grep -qx pdo_pgsql || { echo "pdo_pgsql missing"; exit 1; }
+        php8.3-cli php8.3-pgsql php8.3-mysql php8.3-mbstring php8.3-xml php8.3-curl php8.3-zip php8.3-intl php8.3-bcmath unzip > /tmp/apt-php.log
+      for ext in pdo_pgsql pdo_mysql; do php -m | grep -qx "$ext" || { echo "$ext missing"; exit 1; }; done
       curl -fsSLo /tmp/composer.phar https://getcomposer.org/download/2.11.2/composer.phar
       echo "dd158c0afd41d15fac89e1b4e47b5d42911fe316c3687cd5edac98319b25d028  /tmp/composer.phar" | sha256sum -c -
       sudo install -m 755 /tmp/composer.phar /usr/local/bin/composer
