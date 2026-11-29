@@ -213,8 +213,11 @@ and Android entries are proven by runs; Flutter and Xcode are not yet.
   (`examples/flutter/prepare-android.sh`), applies the example's Android files, then analyses,
   tests and builds a debug APK (`build-check` or `device`, like the Android Tasks APK). It has
   not run yet; its APK path is Flutter's default, to confirm with the first build.
-- **No iOS app files:** the macOS job yields no installable artifact (see above), and iOS
-  builds will need read access to `mozia-ios` while it's private.
+- **No iOS app files:** the macOS job yields no installable artifact (see above).
+- **iOS needs `mozia-ios` read access:** `macos-builds` compiles `examples/ios-swiftui`
+  (hand-written Xcode project, Mozia 1.0.0 from the private `mozia-ios`). It first checks that
+  tag `1.0.0` is readable and fails closed otherwise. Granting that access is an owner action.
+  It has not run yet.
 
 ## Qualifying PR #1 (Android) under this CI
 

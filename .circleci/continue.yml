@@ -280,14 +280,25 @@ jobs:
     steps:
       - checkout
       - run:
+          name: Fail closed without the iOS example
+          command: test -d examples/ios-swiftui/MoziaTasks.xcodeproj || { echo "no iOS example project"; exit 1; }
+      # The Mozia Swift package resolves from the PRIVATE mozia-ios repository (tag 1.0.0).
+      # Read access for this job is an owner action (docs/CI.md); until then this step stops
+      # the job before any build time is spent.
+      - run:
+          name: Fail closed unless mozia-ios 1.0.0 is readable
+          command: |
+            git ls-remote --exit-code --tags https://github.com/Mozia-Platform/mozia-ios.git refs/tags/1.0.0 > /dev/null \
+              || { echo "mozia-ios is not readable from this job (owner action: grant read access)"; exit 1; }
+      - run:
           # Compile check only: an UNSIGNED build for the iOS Simulator SDK. It produces no
           # installable iPhone app (no IPA), boots no simulator and uses no signing material.
-          name: Fail closed until the iOS examples and their signing setup exist
+          # No Mozia configuration is needed: the app then opens on its "not configured" screen.
+          name: Unsigned iOS Simulator build of examples/ios-swiftui
           command: |
-            test -d examples/ios-swiftui/MoziaTasks.xcodeproj || { echo "no iOS example project yet"; exit 1; }
-            # Unsigned simulator-SDK compile only; no simulator is booted and nothing is signed.
             xcodebuild -project examples/ios-swiftui/MoziaTasks.xcodeproj -scheme MoziaTasks \
-              -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+              -destination 'generic/platform=iOS Simulator' -configuration Debug \
+              CODE_SIGNING_ALLOWED=NO build
 
 workflows:
   # One workflow per area: CircleCI cannot skip single jobs inside a workflow.

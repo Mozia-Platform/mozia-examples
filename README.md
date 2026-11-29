@@ -20,7 +20,7 @@ Mozia Core keeps each user's tasks private to them.
 | [`examples/javascript-web`](examples/javascript-web) | [`@mozia/js`](https://www.npmjs.com/package/@mozia/js) 0.3.0 | **Working.** Browser acceptance tests against Core v1.1.0 |
 | [`examples/react-native`](examples/react-native) | [`@mozia/react-native`](https://www.npmjs.com/package/@mozia/react-native) 0.2.0 | **Implemented, not yet qualified:** no CI build or device acceptance yet |
 | [`examples/flutter`](examples/flutter) | [`mozia_flutter`](https://pub.dev/packages/mozia_flutter) 1.0.0 | **Implemented, not yet qualified:** no CI build or device acceptance yet |
-| [`examples/ios-swiftui`](examples/ios-swiftui) | `Mozia` Swift package 1.0.0 | Planned |
+| [`examples/ios-swiftui`](examples/ios-swiftui) | `Mozia` Swift package 1.0.0 | **Implemented, not yet qualified:** no macOS CI build or device acceptance yet |
 | [`examples/android-compose`](examples/android-compose) | [`io.github.mozia-platform:mozia-android:1.0.0`](https://central.sonatype.com/artifact/io.github.mozia-platform/mozia-android) | **Working.** Emulator acceptance (API 36) against Core v1.1.0 |
 
 An example is marked working only after it passes the contract against a real Core. SDK
