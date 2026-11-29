@@ -19,6 +19,8 @@ class Task {
   /// answers with a receipt that has no `data` (Core 1.1.2), which mozia_flutter 1.0.0 turns
   /// into an empty map. A field missing from the answer therefore keeps the value the app
   /// sent instead of being blanked.
+  // TODO(mozia_flutter 1.1.0): check the SDK's `record.readable` instead of inferring a receipt
+  // from missing fields.
   factory Task.fromWrite(MoziaRecord record, Task sent) => Task(
         id: record.id,
         title: _string(record.data['title']) ?? sent.title,

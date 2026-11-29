@@ -28,8 +28,9 @@ String describeError(Object error) {
     return 'NETWORK_ERROR: Mozia could not be reached. Check the connection and the server URL.';
   }
   // A 2xx the SDK could not decode. mozia_flutter 1.0.0 casts a record's `data` to a map, and
-  // Core returns a JSON list in documented cases (every field hidden, keys 0..n-1); that SDK
-  // fix is pending. The Tasks schema never produces those shapes.
+  // Core returns a JSON list in documented cases (every field hidden, keys 0..n-1). The Tasks
+  // schema never produces those shapes.
+  // TODO(mozia_flutter 1.0.1): drop the TypeError case; 1.0.1 normalises a list `data`.
   if (error is TypeError || error is FormatException) {
     return 'UNEXPECTED_RESPONSE: the app could not read Mozia\'s answer.';
   }
