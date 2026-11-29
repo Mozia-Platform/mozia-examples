@@ -163,12 +163,38 @@ jobs:
       - checkout
       - run: test -f examples/flutter/pubspec.yaml || { echo "examples/flutter is missing"; exit 1; }
       - run: scripts/ci/install-toolchain.sh flutter
-      - run: cd examples/flutter && flutter pub get && flutter analyze && flutter test && flutter build apk --debug
-      # Flutter's default debug APK output; confirm when the example exists.
-      - run: mkdir -p /tmp/apk && cp examples/flutter/build/app/outputs/flutter-apk/app-debug.apk "/tmp/apk/mozia-flutter-DEBUG-${CIRCLE_SHA1:0:7}.apk"
+      - run:
+          name: PUBLIC app configuration (device backend if configured, else placeholders)
+          command: scripts/ci/android-public-env.sh
+      - run:
+          name: Generate the Android project with this Flutter, then apply the example's Android files
+          command: cd examples/flutter && ./prepare-android.sh
+      - run:
+          name: Analyze, unit and widget tests, debug APK (no emulator)
+          command: |
+            cd examples/flutter
+            flutter pub get
+            flutter analyze
+            flutter test
+            flutter build apk --debug --dart-define-from-file=../../backend/.generated/public.env
+      # Flutter's default debug APK output; confirm with the first build.
+      - run:
+          name: Collect the debug APK (debug-signed with this job's throwaway key; not a release)
+          command: |
+            mkdir -p /tmp/apk
+            cp examples/flutter/build/app/outputs/flutter-apk/app-debug.apk \
+              "/tmp/apk/mozia-flutter-DEBUG-$(cat /tmp/apk-mode)-${CIRCLE_SHA1:0:7}.apk"
+      # The resolved lockfile, to commit after the first green build (examples/flutter/README.md).
+      - run:
+          name: Keep the resolved pubspec.lock
+          when: always
+          command: mkdir -p /tmp/flutter-lock && cp examples/flutter/pubspec.lock /tmp/flutter-lock/ || true
       - store_artifacts:
           path: /tmp/apk
           destination: debug-apk
+      - store_artifacts:
+          path: /tmp/flutter-lock
+          destination: flutter-pubspec-lock
 
   # ---- real Core: one instance per pipeline, behind approval ------------------------------
 

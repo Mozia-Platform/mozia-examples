@@ -204,8 +204,12 @@ and Android entries are proven by runs; Flutter and Xcode are not yet.
 
 - **No GUI tests:** no emulator, simulator or device farm, so native GUI behaviour is
   verified manually on devices.
-- **Scaffolds:** React Native, Flutter and Electron jobs are scaffolds. They fail closed
-  until those examples exist, and their APK paths are tool defaults to confirm then.
+- **Scaffolds:** React Native and Electron jobs are scaffolds. They fail closed until those
+  examples exist, and their APK paths are tool defaults to confirm then.
+- **Flutter:** `flutter-android-build` generates the Android project with `flutter create`
+  (`examples/flutter/prepare-android.sh`), applies the example's Android files, then analyses,
+  tests and builds a debug APK (`build-check` or `device`, like the Android Tasks APK). It has
+  not run yet; its APK path is Flutter's default, to confirm with the first build.
 - **No iOS app files:** the macOS job yields no installable artifact (see above), and iOS
   builds will need read access to `mozia-ios` while it's private.
 
