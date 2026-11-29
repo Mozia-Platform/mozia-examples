@@ -95,6 +95,25 @@ test("a long list pages with Core's cursor", async ({ page }) => {
   await expect(page.getByText('2 of 3 done')).toBeVisible();
 });
 
+test('realtime (Beta) shows changes made elsewhere without a reload', async ({ page }) => {
+  test.skip(!pub.MOZIA_PUBLIC_REVERB_KEY, 'realtime is not configured (no MOZIA_PUBLIC_REVERB_* in .env.local)');
+  await login(page, demo.DEMO_BOB_EMAIL, demo.DEMO_BOB_PASSWORD);
+  await expect(page.locator('#live')).toHaveText('Live updates (Beta): on', { timeout: 20_000 });
+
+  // Another client of the same user, through the SDK.
+  const elsewhere = sdk.withSession(await tokenOf(page));
+  const title = `From another device ${unique()}`;
+  const made = await elsewhere.records.create(appId, tasksId, { title, done: false });
+  await expect(taskItem(page, title)).toBeVisible({ timeout: 15_000 });
+  await expect(taskItem(page, title)).toHaveCount(1);
+
+  await elsewhere.records.patch(appId, tasksId, made.data.id, { done: true });
+  await expect(page.getByLabel(`Done: ${title}`)).toBeChecked({ timeout: 15_000 });
+
+  await elsewhere.records.delete(appId, tasksId, made.data.id);
+  await expect(taskItem(page, title)).toHaveCount(0, { timeout: 15_000 });
+});
+
 test("Core's ACL keeps a user's task away from other users", async ({ page }) => {
   await login(page, demo.DEMO_ALICE_EMAIL, demo.DEMO_ALICE_PASSWORD);
   const title = `Private ${unique()}`;

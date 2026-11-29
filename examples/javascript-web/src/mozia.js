@@ -11,9 +11,20 @@ export const config = Object.freeze({
   // users reach the tasks collection through their session token.
   appKey: env.MOZIA_PUBLIC_CLIENT_KEY,
   tasksCollectionId: Number(env.MOZIA_PUBLIC_TASKS_COLLECTION_ID),
+  // Realtime addresses collections by name; provisioning names this one `tasks`.
+  tasksCollectionName: 'tasks',
 });
 
-const base = new Mozia({ serverURL: config.serverURL, appKey: config.appKey, timeoutMs: 15000 });
+// Realtime (Beta) is on only when provisioning wrote Core's public Reverb settings.
+const reverb = env.MOZIA_PUBLIC_REVERB_KEY ? {
+  reverbKey: env.MOZIA_PUBLIC_REVERB_KEY,
+  reverbHost: env.MOZIA_PUBLIC_REVERB_HOST,
+  reverbPort: Number(env.MOZIA_PUBLIC_REVERB_PORT),
+  reverbSecure: env.MOZIA_PUBLIC_REVERB_SECURE === 'true',
+} : null;
+export const realtimeEnabled = reverb !== null;
+
+const base = new Mozia({ serverURL: config.serverURL, appKey: config.appKey, timeoutMs: 15000, ...reverb });
 
 // The session token lives in sessionStorage: it survives a reload but not closing the tab,
 // and it is removed on logout. It is never written to localStorage or a cookie.

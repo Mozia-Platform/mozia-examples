@@ -1,4 +1,6 @@
-import { anonymous, config, describeError, isNotFound, isUnauthenticated, session, withSession } from './mozia.js';
+import {
+  anonymous, config, describeError, isNotFound, isUnauthenticated, realtimeEnabled, session, withSession,
+} from './mozia.js';
 import { afterWrite, toTask } from './records.js';
 
 const $ = (id) => document.getElementById(id);
@@ -8,7 +10,7 @@ const ui = {
   auth: $('auth'), authTitle: $('auth-title'), authForm: $('auth-form'), authSubmit: $('auth-submit'),
   tabLogin: $('tab-login'), tabSignup: $('tab-signup'), nameRow: $('name-row'), confirmRow: $('confirm-row'),
   tasks: $('tasks'), newTask: $('new-task'), status: $('tasks-status'), list: $('task-list'),
-  loadMore: $('load-more'),
+  loadMore: $('load-more'), live: $('live'),
 };
 
 // Tasks per page. `?pageSize=` (1-100) overrides it, so the acceptance tests can page through
@@ -19,6 +21,7 @@ let client = null; // the signed-in Mozia client, or null
 let mode = 'login';
 let tasks = []; // { id, title, done }, newest first
 let nextCursor = null; // Core's cursor for the next page, or null on the last one
+let stopLive = null; // ends the realtime subscription, when there is one
 
 // ---- messages -------------------------------------------------------------------------
 
@@ -81,9 +84,11 @@ async function signedIn(token, user) {
   ui.tasks.hidden = false;
   ui.authForm.reset();
   await loadTasks();
+  startLive();
 }
 
 function signedOut(message) {
+  stopLiveUpdates();
   session.clear();
   client = null;
   tasks = [];
@@ -115,6 +120,7 @@ ui.authForm.addEventListener('submit', async (event) => {
 
 ui.logout.addEventListener('click', async () => {
   const current = client;
+  stopLiveUpdates(); // while the session can still unsubscribe
   // Revoke the session on the server first. The local token is removed either way.
   const ok = await run([ui.logout], async () => { await current.auth.logout(config.appId); return true; });
   signedOut(ok ? 'You are logged out.' : 'Logged out on this device; the server could not revoke the session.');
@@ -243,11 +249,74 @@ ui.newTask.addEventListener('submit', async (event) => {
     title, done: false,
   }));
   if (result) {
-    tasks = [afterWrite(result.data, { id: result.data.id, title, done: false }), ...tasks];
+    const made = afterWrite(result.data, { id: result.data.id, title, done: false });
+    // Realtime may have delivered this task already, before Core's answer to the write.
+    tasks = [made, ...tasks.filter((t) => t.id !== made.id)];
     input.value = '';
     render();
   }
 });
+
+// ---- realtime (Beta) ------------------------------------------------------------------
+// Optional: on when provisioning wrote Core's Reverb settings. Delivery is best effort with no
+// replay, so after every reconnect (`onReady` again) the list is read from Core again.
+
+function setLive(text) {
+  ui.live.textContent = text;
+  ui.live.hidden = !text;
+}
+
+async function startLive() {
+  if (!realtimeEnabled || !client) return;
+  const owner = client;
+  let readyBefore = false;
+  setLive('Live updates (Beta): connecting…');
+  try {
+    const stop = await owner.livequery.subscribe(config.appId, config.tasksCollectionName, {}, {
+      onEnter: (record) => applyLive(toTask(record), true),
+      onUpdate: (record) => applyLive(toTask(record), false),
+      onLeave: (record) => removeLive(record.id),
+      onReady: () => {
+        setLive('Live updates (Beta): on');
+        if (readyBefore) loadTasks(); // events missed while reconnecting are not replayed
+        readyBefore = true;
+      },
+      onError: (error) => {
+        if (client === owner && isUnauthenticated(error)) {
+          signedOut('Your session has ended. Please log in again.');
+          return;
+        }
+        setLive(`Live updates (Beta) stopped: ${describeError(error)}. Use reload to see changes.`);
+      },
+    });
+    if (client !== owner) { await stop().catch(() => {}); return; } // signed out meanwhile
+    stopLive = stop;
+  } catch (error) {
+    setLive(`Live updates (Beta) unavailable: ${describeError(error)}`);
+  }
+}
+
+function stopLiveUpdates() {
+  const stop = stopLive;
+  stopLive = null;
+  setLive('');
+  if (stop) stop().catch(() => { /* the subscription ends with the session anyway */ });
+}
+
+// The same task can arrive from the app's own write and from realtime: keyed by id, never twice.
+// While a rename is being typed, the list is updated without re-rendering, so the form stays.
+function applyLive(task, created) {
+  if (tasks.some((t) => t.id === task.id)) tasks = tasks.map((t) => (t.id === task.id ? task : t));
+  else if (created) tasks = [task, ...tasks];
+  else return; // an update to a task on a page that isn't loaded
+  if (!ui.list.querySelector('form')) render();
+}
+
+function removeLive(id) {
+  if (!tasks.some((t) => t.id === id)) return;
+  tasks = tasks.filter((t) => t.id !== id);
+  if (!ui.list.querySelector('form')) render();
+}
 
 // ---- start ----------------------------------------------------------------------------
 

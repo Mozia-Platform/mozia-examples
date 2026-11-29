@@ -86,6 +86,7 @@ against the **real** local Core.
 | New user | sign up, create, complete, rename and delete; every change survives a reload, so it comes back from Core |
 | ACL | another user's SDK session can't list, read or change the task (403/404) |
 | Errors | a wrong password shows Core's error; an empty title is refused before anything is sent; a dropped connection shows `NETWORK_ERROR` |
+| Realtime (Beta) | a task created, completed and deleted through another SDK session appears, updates and disappears without a reload (skipped without Reverb settings) |
 | Paging | `?pageSize=2` shows two of Alice's three tasks; **Load more** follows Core's cursor to the third, then hides |
 | Loading | the list is marked busy while Core answers |
 | Logout | the token is removed locally, and Core then refuses it with 401 |
@@ -94,8 +95,35 @@ against the **real** local Core.
 - **Core's rate limits:** the suite stays within them. Run it again after about a minute if
   you hit `RATE_LIMIT`.
 
+## Realtime (Beta, optional)
+
+When `.env.local` also has Core's public Reverb settings, the list updates live:
+
+```
+MOZIA_PUBLIC_REVERB_KEY=…          # Reverb's app KEY: public, like a Pusher key
+MOZIA_PUBLIC_REVERB_HOST=127.0.0.1
+MOZIA_PUBLIC_REVERB_PORT=8081
+MOZIA_PUBLIC_REVERB_SECURE=false   # true for wss://
+```
+
+Provisioning writes them when `MOZIA_REVERB_KEY`, `MOZIA_REVERB_HOST` and `MOZIA_REVERB_PORT`
+are set (CI sets them). Core needs Reverb and a queue worker running.
+
+- **Subscription:** `livequery.subscribe(appId, 'tasks', {}, { onEnter, onUpdate, onLeave,
+  onReady, onError })` after sign-in, with the user's session. Core delivers only the user's own
+  tasks.
+- **No duplicates:** the list is keyed by task id, so a task arriving both from the app's own
+  write and from realtime appears once.
+- **No replay:** after a reconnect (`onReady` again) the app reads the list from Core again.
+- **A rename in progress** isn't interrupted: live changes update the list, and it's redrawn
+  when the rename ends.
+- **Status line:** "Live updates (Beta): on", or why it stopped. A revoked session (401) signs
+  the user out.
+- **Logout** ends the subscription before revoking the session.
+
+The acceptance test "realtime (Beta) shows changes made elsewhere" is skipped when the Reverb
+settings are absent.
+
 ## Not included
 
-- **Realtime (Beta):** the SDK has `livequery.subscribe`, but it needs Reverb and a queue
-  worker on Core. A Beta realtime variant is planned separately.
 - **Files:** not part of the Tasks journey.
