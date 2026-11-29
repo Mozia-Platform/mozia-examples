@@ -63,7 +63,7 @@ duplicate backends.
 ## Release gates (before any example is called "working")
 
 1. **Real backend:**
-   - it passes its template contract against a real Core v1.1.1, the release CI pins (or the
+   - it passes its template contract against a real Core v1.1.2, the release CI pins (or the
      approved patch);
    - no mocks in the acceptance path.
 2. **CI:** the platform's build job is green on CircleCI. Core-backed suites are green after

@@ -38,7 +38,7 @@
 - **Approving runs the code of that commit, so review the diff first.**
 
 **`core-integration`** starts **one** real Mozia Core per pipeline:
-- Core **v1.1.1** (`ce323e4`, the `core_sha` pipeline parameter in `.circleci/continue.yml`),
+- Core **v1.1.2** (`e514efc`, the `core_sha` pipeline parameter in `.circleci/continue.yml`),
   checked out read-only;
 - **PostgreSQL 16** (service container), Core, **Reverb** and a **database queue worker**,
   all in one step, because CircleCI ends background processes when a step ends;
