@@ -44,7 +44,7 @@ MOZIA_PUBLIC_TASKS_COLLECTION_ID=1
 | Sign up | `auth.signup(appId, { name, email, password, passwordConfirmation })` |
 | Log in | `auth.login(appId, { email, password })` |
 | Restore a session after a reload | `withSession(token).auth.me(appId)` |
-| List tasks | `records.query(appId, tasksCollectionId, { limit: 100 })` (newest first) |
+| List tasks | `records.query(appId, tasksCollectionId, { limit: 50 })` (newest first), then `{ limit: 50, cursor: meta.next_cursor }` for **Load more** |
 | Create | `records.create(appId, tasksCollectionId, { title, done: false })` |
 | Rename or complete | `records.patch(appId, tasksCollectionId, id, { title })` / `{ done }` |
 | Delete | `records.delete(appId, tasksCollectionId, id)` |
@@ -56,7 +56,17 @@ MOZIA_PUBLIC_TASKS_COLLECTION_ID=1
 - removed on logout, and when Core answers 401.
 
 **Errors:** every error shows Core's code and status (`VALIDATION_ERROR (422)`,
-`RATE_LIMIT (429)`) or the SDK's (`NETWORK_ERROR`).
+`RATE_LIMIT (429)`, with the wait from `Retry-After`) or the SDK's (`NETWORK_ERROR`,
+`TIMEOUT`). Deleting a task that is already gone (404) removes it from the list with a notice.
+
+**Core shapes the app guards against** (`src/records.js`). `@mozia/js` 0.3.0 passes both
+through unchanged; 0.4.0 handles them, and the guards are marked to be removed then:
+- **Write receipts (Core 1.1.2):** a create or update may answer `readable: false` with no
+  `data` when the caller can't read the record. The app keeps the values it sent.
+- **List-shaped `data`:** `[]` when every field is hidden, or a list when the keys are exactly
+  `0..n-1`. The app reads it as an index-keyed object, so a task never renders blank or throws.
+
+Tasks records are owner-scoped and always have a title, so neither shape occurs in this journey.
 
 **Isolation:** each user sees only their own tasks because Mozia Core makes records
 owner-scoped. The app sets no ACL and does no filtering of its own.
@@ -76,6 +86,7 @@ against the **real** local Core.
 | New user | sign up, create, complete, rename and delete; every change survives a reload, so it comes back from Core |
 | ACL | another user's SDK session can't list, read or change the task (403/404) |
 | Errors | a wrong password shows Core's error; an empty title is refused before anything is sent; a dropped connection shows `NETWORK_ERROR` |
+| Paging | `?pageSize=2` shows two of Alice's three tasks; **Load more** follows Core's cursor to the third, then hides |
 | Loading | the list is marked busy while Core answers |
 | Logout | the token is removed locally, and Core then refuses it with 401 |
 

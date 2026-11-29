@@ -39,11 +39,17 @@ export function describeError(error) {
   if (error instanceof MoziaError) {
     const fields = error.errors ? Object.values(error.errors).flat().join(' ') : '';
     const status = error.status ? ` (${error.status})` : '';
-    return `${error.code ?? 'ERROR'}${status}: ${fields || error.message}`;
+    // RATE_LIMIT (429) carries Retry-After; the SDK never retries on its own.
+    const wait = error.retryAfter !== undefined ? ` Try again in ${error.retryAfter} s.` : '';
+    return `${error.code ?? 'ERROR'}${status}: ${fields || error.message}${wait}`;
   }
   return `UNEXPECTED: ${error?.message ?? String(error)}`;
 }
 
 export function isUnauthenticated(error) {
   return error instanceof MoziaError && (error.status === 401 || error.code === 'UNAUTHENTICATED');
+}
+
+export function isNotFound(error) {
+  return error instanceof MoziaError && (error.status === 404 || error.code === 'NOT_FOUND');
 }

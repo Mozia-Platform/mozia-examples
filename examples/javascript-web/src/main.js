@@ -1,4 +1,5 @@
-import { anonymous, config, describeError, isUnauthenticated, session, withSession } from './mozia.js';
+import { anonymous, config, describeError, isNotFound, isUnauthenticated, session, withSession } from './mozia.js';
+import { afterWrite, toTask } from './records.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -7,11 +8,17 @@ const ui = {
   auth: $('auth'), authTitle: $('auth-title'), authForm: $('auth-form'), authSubmit: $('auth-submit'),
   tabLogin: $('tab-login'), tabSignup: $('tab-signup'), nameRow: $('name-row'), confirmRow: $('confirm-row'),
   tasks: $('tasks'), newTask: $('new-task'), status: $('tasks-status'), list: $('task-list'),
+  loadMore: $('load-more'),
 };
+
+// Tasks per page. `?pageSize=` (1-100) overrides it, so the acceptance tests can page through
+// a demo user's few tasks.
+const PAGE_SIZE = Math.min(100, Math.max(1, Number(new URLSearchParams(location.search).get('pageSize')) || 50));
 
 let client = null; // the signed-in Mozia client, or null
 let mode = 'login';
-let tasks = [];
+let tasks = []; // { id, title, done }, newest first
+let nextCursor = null; // Core's cursor for the next page, or null on the last one
 
 // ---- messages -------------------------------------------------------------------------
 
@@ -80,7 +87,9 @@ function signedOut(message) {
   session.clear();
   client = null;
   tasks = [];
+  nextCursor = null;
   ui.list.replaceChildren();
+  ui.loadMore.hidden = true;
   ui.account.hidden = true;
   ui.tasks.hidden = true;
   ui.auth.hidden = false;
@@ -116,31 +125,38 @@ ui.logout.addEventListener('click', async () => {
 function render() {
   ui.list.replaceChildren(...tasks.map(renderTask));
   ui.status.textContent = tasks.length === 0 ? 'No tasks yet. Add your first one above.'
-    : `${tasks.filter((t) => t.data.done).length} of ${tasks.length} done`;
+    : `${tasks.filter((t) => t.done).length} of ${tasks.length}${nextCursor ? '+' : ''} done`;
+  ui.loadMore.hidden = !nextCursor;
 }
 
 function renderTask(task) {
   const li = document.createElement('li');
-  li.className = task.data.done ? 'task done' : 'task';
+  li.className = task.done ? 'task done' : 'task';
 
   const toggle = document.createElement('input');
   toggle.type = 'checkbox';
-  toggle.checked = Boolean(task.data.done);
-  toggle.setAttribute('aria-label', `Done: ${task.data.title}`);
+  toggle.checked = Boolean(task.done);
+  toggle.setAttribute('aria-label', `Done: ${task.title}`);
 
   const title = document.createElement('span');
   title.className = 'title';
-  title.textContent = task.data.title; // text only: user content is never parsed as HTML
+  title.textContent = task.title; // text only: user content is never parsed as HTML
 
-  const rename = button('Rename', `Rename ${task.data.title}`, 'secondary');
-  const remove = button('Delete', `Delete ${task.data.title}`, 'danger');
+  const rename = button('Rename', `Rename ${task.title}`, 'secondary');
+  const remove = button('Delete', `Delete ${task.title}`, 'danger');
   const controls = [toggle, rename, remove];
 
   toggle.addEventListener('change', () => update(task, { done: toggle.checked }, controls));
   rename.addEventListener('click', () => startRename(li, task, controls));
   remove.addEventListener('click', async () => {
-    const done = await run(controls, () => client.records.delete(config.appId, config.tasksCollectionId, task.id));
-    if (done) { tasks = tasks.filter((t) => t.id !== task.id); render(); }
+    let gone = false;
+    const done = await run(controls, () => client.records.delete(config.appId, config.tasksCollectionId, task.id)
+      .catch((error) => { if (!isNotFound(error)) throw error; gone = true; return true; }));
+    if (done) {
+      tasks = tasks.filter((t) => t.id !== task.id);
+      render();
+      if (gone) showNotice('That task was already gone from Mozia.');
+    }
   });
 
   li.append(toggle, title, rename, remove);
@@ -160,10 +176,10 @@ function startRename(li, task, controls) {
   const form = document.createElement('form');
   form.className = 'row grow';
   const input = document.createElement('input');
-  input.value = task.data.title;
+  input.value = task.title;
   input.maxLength = 200;
-  input.setAttribute('aria-label', `New title for ${task.data.title}`);
-  const save = button('Save', `Save title for ${task.data.title}`, '');
+  input.setAttribute('aria-label', `New title for ${task.title}`);
+  const save = button('Save', `Save title for ${task.title}`, '');
   save.type = 'submit';
   form.append(input, save);
   form.addEventListener('submit', (event) => {
@@ -178,17 +194,42 @@ function startRename(li, task, controls) {
 
 async function update(task, changes, controls) {
   const result = await run(controls, () => client.records.patch(config.appId, config.tasksCollectionId, task.id, changes));
-  if (result) tasks = tasks.map((t) => (t.id === task.id ? result.data : t));
+  if (result) {
+    const saved = afterWrite(result.data, { ...task, ...changes });
+    tasks = tasks.map((t) => (t.id === task.id ? saved : t));
+  }
   render(); // also restores the previous state after a failed update
 }
 
+// Newest first is Core's default order; its first page already carries a cursor.
 async function loadTasks() {
   ui.list.setAttribute('aria-busy', 'true');
   ui.status.textContent = 'Loading tasks…';
-  const result = await run([], () => client.records.query(config.appId, config.tasksCollectionId, { limit: 100 }));
+  const result = await run([], () => client.records.query(config.appId, config.tasksCollectionId, { limit: PAGE_SIZE }));
   ui.list.setAttribute('aria-busy', 'false');
-  if (result) { tasks = result.data; render(); } else if (client) { ui.status.textContent = 'Could not load tasks.'; }
+  if (result) {
+    tasks = result.data.map(toTask);
+    nextCursor = result.meta?.next_cursor ?? null;
+    render();
+  } else if (client) {
+    ui.status.textContent = 'Could not load tasks.';
+  }
 }
+
+ui.loadMore.addEventListener('click', async () => {
+  const cursor = nextCursor;
+  if (!cursor) return;
+  ui.list.setAttribute('aria-busy', 'true');
+  const result = await run([ui.loadMore], () => client.records.query(config.appId, config.tasksCollectionId, {
+    limit: PAGE_SIZE, cursor,
+  }));
+  ui.list.setAttribute('aria-busy', 'false');
+  if (!result) return;
+  const known = new Set(tasks.map((t) => t.id));
+  tasks = [...tasks, ...result.data.map(toTask).filter((t) => !known.has(t.id))];
+  nextCursor = result.meta?.next_cursor ?? null;
+  render();
+});
 
 ui.newTask.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -201,7 +242,11 @@ ui.newTask.addEventListener('submit', async (event) => {
   const result = await run(controls, () => client.records.create(config.appId, config.tasksCollectionId, {
     title, done: false,
   }));
-  if (result) { tasks = [result.data, ...tasks]; input.value = ''; render(); }
+  if (result) {
+    tasks = [afterWrite(result.data, { id: result.data.id, title, done: false }), ...tasks];
+    input.value = '';
+    render();
+  }
 });
 
 // ---- start ----------------------------------------------------------------------------
