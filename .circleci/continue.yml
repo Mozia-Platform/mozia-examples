@@ -213,7 +213,8 @@ jobs:
     executor: core-<< pipeline.parameters.db_engine >>
     environment:
       CORE_SHA: << pipeline.parameters.core_sha >>
-      DB_ENGINE: << pipeline.parameters.db_engine >>
+      # Not DB_ENGINE: Laravel reads that as the MySQL/MariaDB storage engine.
+      MOZIA_CI_DB_ENGINE: << pipeline.parameters.db_engine >>
       RUN_BACKEND: << pipeline.parameters.backend >>
       RUN_WEB: << pipeline.parameters.web_tasks >>
       RUN_REALTIME: << pipeline.parameters.realtime >>
