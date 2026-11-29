@@ -16,13 +16,22 @@ fun describeError(error: Throwable): String = when (error) {
             429 -> MoziaError.RATE_LIMIT
             else -> "ERROR"
         }
-        "$code$status: ${fields.ifEmpty { error.message.orEmpty() }}"
+        // RATE_LIMIT (429) carries Retry-After; the SDK never retries on its own.
+        val wait = error.retryAfter?.let { " Try again in $it s." }.orEmpty()
+        // INVALID_RESPONSE is the SDK failing to decode a 2xx: mozia-android 1.0.0 cannot read a
+        // list-shaped `data` (Core sends one when a record's keys are exactly 0..n-1), which the
+        // Tasks schema never produces.
+        // TODO(mozia-android 1.0.1): 1.0.1 decodes a list `data` as an index-keyed map.
+        "$code$status: ${fields.ifEmpty { error.message.orEmpty() }}$wait"
     }
     else -> "UNEXPECTED: ${error.message ?: error.javaClass.simpleName}"
 }
 
 fun isUnauthenticated(error: Throwable): Boolean =
     error is MoziaError && (error.status == 401 || error.code == MoziaError.UNAUTHENTICATED)
+
+fun isNotFound(error: Throwable): Boolean =
+    error is MoziaError && (error.status == 404 || error.code == MoziaError.NOT_FOUND)
 
 /**
  * The title to store, or null when there is none. Mozia Core 1.1 rejects a MISSING required

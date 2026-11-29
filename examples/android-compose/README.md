@@ -51,7 +51,8 @@ Sign in with a demo user from `../../backend/.generated/demo-users.env`, or sign
 
 - **Accounts:** sign up, log in, and **restore the session** when the app starts again.
 - **Tasks:**
-  - list your tasks, with an explicit **Refresh** button;
+  - list your tasks, newest first, 50 per page with **Load more** (Core's cursor), and an
+    explicit **Refresh** button;
   - add, complete or uncomplete, rename and delete a task.
 - **States:**
   - a progress bar while a request runs, with controls disabled so nothing is sent twice;
@@ -61,6 +62,8 @@ Sign in with a demo user from `../../backend/.generated/demo-users.env`, or sign
 - **Log out** revokes the session on the server.
 - **Ended sessions:** a session that was revoked elsewhere, or has expired (401), returns you
   to sign-in with a notice.
+- **Rate limits:** `RATE_LIMIT (429)` shows the wait from `Retry-After`.
+- **Deleting a task that is already gone** (404) removes it from the list with a notice.
 
 **SDK calls:**
 
@@ -68,13 +71,27 @@ Sign in with a demo user from `../../backend/.generated/demo-users.env`, or sign
 |---|---|
 | Client | `Mozia(MoziaConfig(serverURL, appKey))` and `withSession(token)` |
 | Auth | `auth.signup(appId, SignupParams(name, email, password, passwordConfirmation))`, `auth.login(appId, LoginParams(email, password))`, `auth.me(appId)`, `auth.logout(appId)` |
-| Tasks | `records.query(appId, collectionId, QueryParams(limit = 100))`, `records.create(…, mapOf("title" to …, "done" to false))`, `records.patch(…, id, mapOf(…))`, `records.delete(…, id)` |
+| Tasks | `records.query(appId, collectionId, QueryParams(limit = 50))`, then `QueryParams(limit = 50, cursor = meta.nextCursor)`, `records.create(…, mapOf("title" to …, "done" to false))`, `records.patch(…, id, mapOf(…))`, `records.delete(…, id)` |
 
 All of them are `suspend` functions, called from the `ViewModel`. The SDK does its own I/O on
 `Dispatchers.IO`.
 
 **Errors:** network failures arrive as `MoziaError` with status 0 and code `NETWORK_ERROR`.
 When Core sends no code, the app derives one from the HTTP status.
+
+## Core shapes the app guards against
+
+`Records.kt` reads every record through `fieldsOrEmpty()`. Each guard carries a TODO naming
+the SDK version that makes it unnecessary.
+
+| Core 1.1.2 shape | mozia-android 1.0.0 | What the app does |
+|---|---|---|
+| A write answered with a **receipt** (`readable: false`, no `data`) | Gson leaves the non-null `data` null, so reading it throws a `NullPointerException` | `fieldsOrEmpty()` returns an empty map, and a field missing from a write's answer keeps the value the app sent. Fixed in the SDK by 1.0.1. |
+| `data: []` (every field hidden) | decodes as an empty map | the task shows empty fields |
+| `data` as a non-empty list (keys exactly `0..n-1`) | the whole call fails with `INVALID_RESPONSE` | shown as that error. The app can't recover the record; 1.0.1 decodes it. |
+
+Tasks records are owner-scoped and always have a title, so none of these occurs in this
+journey. Unit tests decode a real receipt with Gson, as the SDK does (`RecordsTest`).
 
 ## Session security
 
@@ -101,7 +118,9 @@ When Core sends no code, the app derives one from the HTTP status.
 They are never written into the project.
 
 **Results:**
-- **Unit tests:** 5/5.
+- **Unit tests:** 5/5 (Release 38B). `RecordsTest` and the Retry-After and 404 cases in
+  `ErrorsTest` were added later and have **not run yet**; paging and 404 handling have no
+  emulator test yet.
 - **Lint:** 0 errors.
 - **Emulator** (`connectedDebugAndroidTest`): **8/8**, on the Pixel 9 Pro XL AVD, Android 16
   (API 36, x86_64), against Mozia Core v1.1.0:

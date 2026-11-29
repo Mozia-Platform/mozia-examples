@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import io.mozia.sdk.LoginParams
 import io.mozia.sdk.Mozia
 import io.mozia.sdk.MoziaConfig
-import io.mozia.sdk.MoziaRecord
 import io.mozia.sdk.QueryParams
 import io.mozia.sdk.SignupParams
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +22,8 @@ data class UiState(
     val phase: Phase = Phase.Restoring,
     val email: String? = null,
     val tasks: List<Task> = emptyList(),
+    /** Core's cursor for the next page, or null on the last one. */
+    val nextCursor: String? = null,
     val loadingTasks: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
@@ -131,35 +132,61 @@ class TasksViewModel(application: Application) : AndroidViewModel(application) {
         val title = validTitle(rawTitle) ?: return invalid("A task needs a title.")
         operation {
             val made = signedInClient().records.create(env.appId, env.tasksCollectionId, mapOf("title" to title, "done" to false))
-            _state.update { it.copy(tasks = listOf(made.data.toTask()) + it.tasks) }
+            val task = made.data.toTask(sent = Task(made.data.id, title, false))
+            _state.update { s -> s.copy(tasks = listOf(task) + s.tasks.filterNot { it.id == task.id }) }
         }
     }
 
-    fun setDone(task: Task, done: Boolean) = update(task, mapOf("done" to done))
+    fun setDone(task: Task, done: Boolean) = update(task, mapOf("done" to done), task.copy(done = done))
 
     fun rename(task: Task, rawTitle: String) {
         val title = validTitle(rawTitle) ?: return invalid("A task needs a title.")
-        update(task, mapOf("title" to title))
+        update(task, mapOf("title" to title), task.copy(title = title))
     }
 
+    /** A task that is already gone (404) is removed too, with a notice. */
     fun delete(task: Task) = operation {
-        signedInClient().records.delete(env.appId, env.tasksCollectionId, task.id)
-        _state.update { s -> s.copy(tasks = s.tasks.filterNot { it.id == task.id }) }
+        val gone = try {
+            signedInClient().records.delete(env.appId, env.tasksCollectionId, task.id)
+            false
+        } catch (e: Exception) {
+            if (!isNotFound(e)) throw e
+            true
+        }
+        _state.update { s ->
+            s.copy(
+                tasks = s.tasks.filterNot { it.id == task.id },
+                notice = if (gone) "That task was already gone from Mozia." else s.notice,
+            )
+        }
+    }
+
+    /** Appends the next page, following Core's cursor (newest first). */
+    fun loadMore() = operation {
+        val cursor = _state.value.nextCursor ?: return@operation
+        val page = signedInClient().records.query(env.appId, env.tasksCollectionId, QueryParams(limit = PAGE_SIZE, cursor = cursor))
+        _state.update { s ->
+            val known = s.tasks.map { it.id }.toSet()
+            s.copy(
+                tasks = s.tasks + page.data.map { it.toTask() }.filterNot { it.id in known },
+                nextCursor = page.meta?.nextCursor,
+            )
+        }
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
-    private fun update(task: Task, changes: Map<String, Any?>) = operation {
-        val saved = signedInClient().records.patch(env.appId, env.tasksCollectionId, task.id, changes).data.toTask()
+    private fun update(task: Task, changes: Map<String, Any?>, sent: Task) = operation {
+        val saved = signedInClient().records.patch(env.appId, env.tasksCollectionId, task.id, changes).data.toTask(sent)
         _state.update { s -> s.copy(tasks = s.tasks.map { if (it.id == saved.id) saved else it }) }
     }
 
     private suspend fun loadTasks() {
         _state.update { it.copy(loadingTasks = true) }
         try {
-            // Newest first is Core's default order.
-            val page = signedInClient().records.query(env.appId, env.tasksCollectionId, QueryParams(limit = 100))
-            _state.update { it.copy(tasks = page.data.map { r -> r.toTask() }) }
+            // Newest first is Core's default order; the first page already carries a cursor.
+            val page = signedInClient().records.query(env.appId, env.tasksCollectionId, QueryParams(limit = PAGE_SIZE))
+            _state.update { it.copy(tasks = page.data.map { r -> r.toTask() }, nextCursor = page.meta?.nextCursor) }
         } finally {
             _state.update { it.copy(loadingTasks = false) }
         }
@@ -187,9 +214,7 @@ class TasksViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun signedInClient(): Mozia = client ?: error("not signed in")
 
-    private fun MoziaRecord.toTask() = Task(
-        id = id,
-        title = data["title"] as? String ?: "",
-        done = data["done"] as? Boolean ?: false,
-    )
+    private companion object {
+        const val PAGE_SIZE = 50
+    }
 }
