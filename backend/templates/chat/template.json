@@ -52,6 +52,7 @@
           { "name": "conversation_id", "type": "integer", "required": true },
           { "name": "creator_id", "type": "integer", "required": true },
           { "name": "member_ids", "type": "array" },
+          { "name": "requested_member_ids", "type": "array" },
           { "name": "rewrite_pending", "type": "boolean" }
         ],
         "strict": true

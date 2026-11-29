@@ -56,6 +56,10 @@ printf '%s\n' "$MOZIA_ADMIN_PASSWORD" | (cd "$CORE_DIR" && php artisan mozia:boo
 if [ "${RUN_CHAT:-false}" = true ]; then
   (cd backend && npm run -s provision:chat)
 fi
+# Mozia Chat (relay template, its own app) when the relay suites are selected.
+if [ "${RUN_CHAT_RELAY:-false}" = true ]; then
+  (cd backend && npm run -s provision:chat-app)
+fi
 unset MOZIA_ADMIN_PASSWORD
 
 "$@"

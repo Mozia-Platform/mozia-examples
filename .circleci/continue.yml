@@ -9,6 +9,8 @@ parameters:
   realtime: { type: boolean, default: false }
   # Chat security qualification (backend/chat): runs inside core-integration, after approval.
   chat: { type: boolean, default: false }
+  # Chat relay contract + relay security suites (backend/chat-relay): inside core-integration.
+  chat_relay: { type: boolean, default: false }
   electron: { type: boolean, default: false }
   rn_android: { type: boolean, default: false }
   flutter_android: { type: boolean, default: false }
@@ -243,6 +245,7 @@ jobs:
       RUN_WEB: << pipeline.parameters.web_tasks >>
       RUN_REALTIME: << pipeline.parameters.realtime >>
       RUN_CHAT: << pipeline.parameters.chat >>
+      RUN_CHAT_RELAY: << pipeline.parameters.chat_relay >>
     steps:
       - checkout
       - run:
@@ -376,6 +379,7 @@ workflows:
             - << pipeline.parameters.web_tasks >>
             - << pipeline.parameters.realtime >>
             - << pipeline.parameters.chat >>
+            - << pipeline.parameters.chat_relay >>
     jobs:
       - approve-core-integration:
           type: approval

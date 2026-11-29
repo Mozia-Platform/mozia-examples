@@ -9,7 +9,7 @@
     "provision:chat": "node chat/provision.mjs",
     "provision:chat-app": "node chat-relay/provision.mjs",
     "relay": "node chat-relay/server.mjs",
-    "test:relay": "node --test chat-relay/test/"
+    "test:relay": "node --test \"chat-relay/test/*.test.mjs\""
   },
   "dependencies": {
     "@mozia/js": "0.3.0",

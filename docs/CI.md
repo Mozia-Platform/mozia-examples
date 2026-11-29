@@ -27,7 +27,7 @@
 | `examples/electron-chat/` | `electron` → approval → `electron-linux-build` | after **approval** |
 | `examples/react-native/` | `rn-android` → approval → `rn-android-build` | after **approval** |
 | `examples/flutter/` | `flutter-android` → approval → `flutter-android-build` | after **approval** |
-| `backend/`, `examples/javascript-web/`, `backend/realtime/`, `backend/chat/` | `integration` → `approve-core-integration` → `core-integration` | after **approval** |
+| `backend/`, `examples/javascript-web/`, `backend/realtime/`, `backend/chat/`, `backend/chat-relay/`, `backend/templates/chat/` | `integration` → `approve-core-integration` → `core-integration` | after **approval** |
 | API trigger `full_matrix=true` | `full-matrix` → approval → web build → Core integration → Android build (serialized) | after **approval** |
 | API trigger `run_macos=true` | `macos` → `approve-macos` → `macos-builds` | after **approval**; never selected by a push |
 
@@ -60,6 +60,16 @@ It then runs only the selected suites:
   - **Pacing:** the suite keeps itself under Core's 120 requests per minute per app,
     because the budget is shared by all users (finding F5). It adds about 3–5 minutes to the
     job. Estimate: **about 30–50 credits** on top of the Tasks suites (not measured yet).
+
+- **The chat relay suites** (`backend/chat-relay/`) run when `backend/chat-relay/`,
+  `backend/templates/chat/`, `backend/package*.json` or `scripts/ci/` changed:
+  1. the relay's unit tests;
+  2. provisioning of the chat template's own app (`provision:chat-app`);
+  3. the relay started next to Core;
+  4. `contract.mjs` and the new `security.mjs`, written to `test-results/chat-relay-*/`.
+  
+  They leave `backend/chat/security.mjs` untouched, and the Secure Chat gate stays CLOSED.
+  Estimate: about 5–10 credits on top of the other suites (not measured).
 
 **Redis** isn't started: Core 1.1 with `REVERB_SCALING_ENABLED=false` and a database queue
 doesn't need it.
