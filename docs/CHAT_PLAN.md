@@ -5,19 +5,24 @@ signed in to the **same** Mozia Core, exchanging messages in real time.
 
 ## Security status (read first)
 
-**Chat cannot be built securely on Mozia Core v1.1.0 or v1.1.1 with clients writing messages
-directly.** No Chat app is implemented in this repository, and the secure-chat release gate is
+**Chat cannot be built securely on Mozia Core v1.1.0, v1.1.1 or v1.1.2 with clients writing
+messages directly.** No Chat app is implemented in this repository, and the secure-chat release gate is
 **CLOSED**. (A design where a developer-run backend is the only writer is neither implemented
 nor tested here.)
 
-**Status on v1.1.1** (the release CI pins, `ce323e4`; Examples pipeline #14, 28 PASS and
-7 XFAIL of 35 cases):
+**Status on v1.1.2** (the release CI pins, `e514efc`; qualified as RC3 by Examples CircleCI
+workflow `41103b86-ba0f-4fba-80ec-c2be40ea47bd` against the inventory 29 expected secure, 6 known vulnerable):
+- **Fixed in 1.1.2:** the app-user id oracle (SEC-ORACLE-03, identity privacy A.4).
+- **Still open, unchanged XFAIL:** F2 sender identity (SEC-SENDER-01/02) and F1 revocation
+  (SEC-REVOKE-02..05).
+
+**Status on v1.1.1** (`ce323e4`; Examples pipeline #14, 28 PASS and 7 XFAIL of 35 cases):
 - **Fixed in 1.1.1:** F4, F5, N1, N3, F6 for record ids, and F3 for conversations the sender
   cannot read (SEC-INJECT-01 passes).
 - **Still open, unchanged XFAIL:** F2 sender identity (SEC-SENDER-01/02), F1 revocation
   (SEC-REVOKE-02..05) and the app-user id oracle (SEC-ORACLE-03). A member who can read a
   conversation can still post to it (F3 remainder; not covered by a case yet).
-- The seven XFAIL cases stay as they are. A redesigned example must make them pass by
+- The remaining XFAIL cases (six on v1.1.2) stay as they are. A redesigned example must make them pass by
   resisting the same direct-API attacks, never by removing or relaxing them.
 
 The sections below describe v1.1.0, where the suite was designed.

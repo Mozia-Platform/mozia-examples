@@ -18,10 +18,10 @@ parameters:
   ci_config: { type: boolean, default: false }
   full_matrix: { type: boolean, default: false }
   run_macos: { type: boolean, default: false }
-  # QUALIFICATION PIN (this verification branch only): Mozia Core 1.1.2 RC3,
-  # rc/core-1.1.2-rc3 = e514efc (tree 49cbe32). RC1 (51dc9a2) was qualified here by pipeline
-  # #17; RC2 (c4609c8) failed Core Q1 and was never run here. Not a release; main stays pinned
-  # to v1.1.1 (ce323e4).
+  # The Mozia Core release every example is qualified against: tag v1.1.2 (commit e514efc, tree
+  # 49cbe32, on Core main). It is the RC3 commit itself.
+  # Qualifying run: Examples CircleCI workflow 41103b86-ba0f-4fba-80ec-c2be40ea47bd.
+  # The previous release, v1.1.1 (ce323e4), is in the history of this file.
   core_sha: { type: string, default: e514efc88c9000e458b8ff2d2d5c72d3e52fa25e }
 
 executors:

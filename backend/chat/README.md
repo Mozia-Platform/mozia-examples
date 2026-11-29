@@ -3,14 +3,14 @@
 > **SECURITY TEST FIXTURE ONLY — NOT PRODUCTION READY.**
 > Nothing here is a chat template or a secure chat backend. These collections reproduce how a
 > chat built directly on Mozia Core record ACLs behaves, so the suite can **measure** it.
-> Core v1.1.1, like v1.1.0, does not enforce membership on message writes, sender identity, or
-> revocation of history (mozia-core#28). See [docs/CHAT_PLAN.md](../../docs/CHAT_PLAN.md), "Security status".
+> Core v1.1.2, like v1.1.1 and v1.1.0, does not enforce membership on message writes, sender
+> identity, or revocation of history (mozia-core#28). See [docs/CHAT_PLAN.md](../../docs/CHAT_PLAN.md), "Security status".
 
 ## What it does
 
 `security.mjs` runs against a real Core in CircleCI's `core-integration` job, after the
-owner approves it: the pinned Core release (v1.1.1 `ce323e4`, see
-[Qualification against Core 1.1.1](#qualification-against-core-111)), PostgreSQL 16, Reverb
+owner approves it: the pinned Core release (v1.1.2 `e514efc`, see
+[Qualification against Core 1.1.2](#qualification-against-core-112)), PostgreSQL 16, Reverb
 and a database queue worker.
 - **Every case asserts the TARGET secure behaviour** (the contract in CHAT_PLAN.md), never
   the vulnerable one. An observed exploit never counts as a pass.
@@ -153,7 +153,17 @@ vulnerability (XFAIL), and 2 test hypotheses.
 **Writes:** unexpected successful writes are checked for their persisted effect. A refused
 write that was stored anyway is an ERROR.
 
-## Qualification against Core 1.1.1
+## Qualification against Core 1.1.2
+
+**Target:** CI pins Mozia Core release **v1.1.2** = `e514efc` (`.circleci/continue.yml` `core_sha`).
+It is the RC3 commit itself, qualified by Examples CircleCI workflow 41103b86-ba0f-4fba-80ec-c2be40ea47bd.
+
+**Expected classifications against 1.1.2:** 29 secure, 6 known residual vulnerabilities, 0 hypotheses.
+The change from 1.1.1: **SEC-ORACLE-03** (app-user relation oracle) is secure, because Core 1.1.2 (A.4)
+answers a relation to an app user the caller may not name exactly like a missing user. **F1 and F2
+still reproduce** (SEC-SENDER-01/02, SEC-REVOKE-02..05): the Secure Chat gate stays CLOSED.
+
+## Qualification against Core 1.1.1 (previous release)
 
 **Target:** CI pins Mozia Core release **v1.1.1** = `ce323e4` (`.circleci/continue.yml` `core_sha`).
 It was qualified first as RC2 `1b0e3b1`, which has identical runtime content. The job log prints

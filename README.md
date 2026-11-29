@@ -1,7 +1,7 @@
 # Mozia examples
 
 **Mozia Tasks**, one small app built with every official Mozia SDK, each one running against a
-real, local [Mozia Core](https://github.com/Mozia-Platform/mozia-core) v1.1.1. There is no
+real, local [Mozia Core](https://github.com/Mozia-Platform/mozia-core) v1.1.2. There is no
 mocked backend and there are no hard-coded keys. The app key comes from your own local
 provisioning, and every user signs in for real.
 
@@ -17,11 +17,11 @@ Mozia Core keeps each user's tasks private to them.
 
 | Example | SDK | Status |
 |---|---|---|
-| [`examples/javascript-web`](examples/javascript-web) | [`@mozia/js`](https://www.npmjs.com/package/@mozia/js) 0.3.0 | **Working.** Browser acceptance tests against Core v1.1.1 in CI |
+| [`examples/javascript-web`](examples/javascript-web) | [`@mozia/js`](https://www.npmjs.com/package/@mozia/js) 0.3.0 | **Working.** Browser acceptance tests against Core v1.1.2 in CI |
 | [`examples/react-native`](examples/react-native) | [`@mozia/react-native`](https://www.npmjs.com/package/@mozia/react-native) 0.2.0 | **Implemented, not yet qualified:** no CI build or device acceptance yet |
 | [`examples/flutter`](examples/flutter) | [`mozia_flutter`](https://pub.dev/packages/mozia_flutter) 1.0.0 | **Implemented, not yet qualified:** no CI build or device acceptance yet |
 | [`examples/ios-swiftui`](examples/ios-swiftui) | `Mozia` Swift package 1.0.0 | **Implemented, not yet qualified:** no macOS CI build or device acceptance yet |
-| [`examples/android-compose`](examples/android-compose) | [`io.github.mozia-platform:mozia-android:1.0.0`](https://central.sonatype.com/artifact/io.github.mozia-platform/mozia-android) | **Working.** Emulator acceptance (API 36) against Core v1.1.0; not yet re-run on v1.1.1 |
+| [`examples/android-compose`](examples/android-compose) | [`io.github.mozia-platform:mozia-android:1.0.0`](https://central.sonatype.com/artifact/io.github.mozia-platform/mozia-android) | **Working.** Emulator acceptance (API 36) against Core v1.1.0; not yet re-run on v1.1.1 or v1.1.2 |
 
 An example is marked working only after it passes the contract against a real Core. SDK
 differences that matter to the examples are in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
@@ -50,7 +50,7 @@ docs/           the example contract and SDK compatibility notes
 
 ## Quick start (JavaScript)
 
-1. **Start Mozia Core v1.1.1 locally.** Follow [backend/README.md](backend/README.md):
+1. **Start Mozia Core v1.1.2 locally.** Follow [backend/README.md](backend/README.md):
    PostgreSQL 16, then one administrator account.
 2. **Provision the Tasks backend:**
    ```bash
