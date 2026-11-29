@@ -132,18 +132,34 @@ jobs:
           path: examples/android-compose/app/build/reports
           destination: android-tasks-reports
 
-  # Scaffolds for examples that do not exist yet: each fails closed until its directory and the
-  # documented npm/gradle/flutter scripts exist (docs/CI.md, "Contract for a new example").
   electron-linux-build:
     executor: linux
     steps:
       - checkout
-      - node-toolchain
       - run: test -f examples/electron-chat/package.json || { echo "examples/electron-chat is missing"; exit 1; }
-      - run: cd examples/electron-chat && npm ci --no-audit --no-fund && npm run lint && npm test && npm run build:linux
+      - node-toolchain
+      - run:
+          name: Dependencies (npm ci once package-lock.json is committed), security lint, unit tests
+          command: |
+            cd examples/electron-chat
+            if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+            npm run lint
+            npm test
+      # No configuration is bundled: the package opens on its "not configured" screen. It proves
+      # the build only; an owner runs a configured build by hand (examples/electron-chat/README.md).
+      - run:
+          name: Unsigned Linux package (tar.gz)
+          command: cd examples/electron-chat && npm run build:linux
+      - run:
+          name: Keep the resolved package-lock.json
+          when: always
+          command: mkdir -p /tmp/electron-lock && cp examples/electron-chat/package-lock.json /tmp/electron-lock/ || true
       - store_artifacts:
           path: examples/electron-chat/dist
           destination: electron-chat-linux
+      - store_artifacts:
+          path: /tmp/electron-lock
+          destination: electron-chat-package-lock
 
   rn-android-build:
     executor: android

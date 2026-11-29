@@ -214,7 +214,9 @@ and Android entries are proven by runs; Flutter and Xcode are not yet.
 
 - **No GUI tests:** no emulator, simulator or device farm, so native GUI behaviour is
   verified manually on devices.
-- **Scaffolds:** the Electron job is a scaffold. It fails closed until that example exists.
+- **Electron:** `electron-linux-build` installs dependencies, runs the security lint
+  (`scripts/check-security.mjs`) and the unit tests, and builds an unsigned Linux `tar.gz` with
+  no configuration. It has not run yet.
 - **React Native:** `rn-android-build` runs Jest, writes the bundle configuration, takes
   `android/` from the official 0.77.3 template (`examples/react-native/prepare-android.sh`) and
   builds a debug APK with the JS bundle embedded, on JDK 17. It has not run yet; its APK path
