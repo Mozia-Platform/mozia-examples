@@ -2,9 +2,10 @@
 # Prints the continuation parameters (JSON) for .circleci/continue.yml from the paths a push
 # changed. Usage: select-jobs.sh <full_matrix> <run_macos> [<run_integration> <db_engine> <core_sha>]
 #
-# run_integration=true (API trigger) also selects the backend, web and realtime suites, so
-# core-integration runs whatever the push changed; db_engine and a non-empty core_sha are
-# passed through to continue.yml.
+# The last three are the setup config's trigger parameters integration, integration_db_engine
+# and integration_core_sha. integration=true also selects the backend, web and realtime suites,
+# so core-integration runs whatever the push changed; the engine and a non-empty Core sha go on
+# to continue.yml as db_engine and core_sha (never under the trigger names: see config.yml).
 #
 # Changed paths are computed against origin/main (the merge base) on branches, and against the
 # previous commit on main. Docs-only changes select nothing.

@@ -17,6 +17,12 @@ parameters:
   run_macos: { type: boolean, default: false }
   # The database Core runs on in core-integration (Core 1.2.0 supports all four).
   db_engine: { type: enum, enum: [pgsql, mysql84, mariadb1011, mariadb114], default: pgsql }
+  # The setup config's trigger parameters (.circleci/config.yml), declared here only so a
+  # continuation that carries them is never refused. Unused: select-jobs.sh passes their
+  # values on as the flags, db_engine and core_sha above.
+  integration: { type: boolean, default: false }
+  integration_db_engine: { type: enum, enum: [pgsql, mysql84, mariadb1011, mariadb114], default: pgsql }
+  integration_core_sha: { type: string, default: "" }
   # The Mozia Core release every example is qualified against: tag v1.1.2 (commit e514efc, tree
   # 49cbe32, on Core main). It is the RC3 commit itself.
   # Qualifying run: Examples CircleCI workflow 41103b86-ba0f-4fba-80ec-c2be40ea47bd.

@@ -24,15 +24,17 @@ parameters:
     default: false
   # Core qualification runs (API trigger only): core-integration against another Core commit
   # and database engine, whatever the push changed. Still behind approve-core-integration.
-  run_integration:
+  # These names differ from the continuation's (db_engine, core_sha) on purpose: CircleCI
+  # refuses (409) a continuation that sends a parameter the trigger already supplied.
+  integration:
     type: boolean
     default: false
-  db_engine:
+  integration_db_engine:
     type: enum
     enum: [pgsql, mysql84, mariadb1011, mariadb114]
     default: pgsql
   # Empty: the core_sha default in continue.yml (the release the examples are pinned to).
-  core_sha:
+  integration_core_sha:
     type: string
     default: ""
 
@@ -48,8 +50,8 @@ jobs:
           command: |
             scripts/ci/select-jobs.sh \
               "<< pipeline.parameters.full_matrix >>" "<< pipeline.parameters.run_macos >>" \
-              "<< pipeline.parameters.run_integration >>" "<< pipeline.parameters.db_engine >>" \
-              "<< pipeline.parameters.core_sha >>" > /tmp/parameters.json
+              "<< pipeline.parameters.integration >>" "<< pipeline.parameters.integration_db_engine >>" \
+              "<< pipeline.parameters.integration_core_sha >>" > /tmp/parameters.json
             cat /tmp/parameters.json
       - run:
           name: Continue with .circleci/continue.yml (nothing selected = the pipeline ends here)
