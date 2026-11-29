@@ -1,4 +1,4 @@
-// Chat security qualification on a real Mozia Core (this branch: Core 1.1.2 RC2 c4609c8; main:
+// Chat security qualification on a real Mozia Core (this branch: Core 1.1.2 RC3 e514efc; main:
 // v1.1.1 = ce323e4; PostgreSQL 16, Reverb, queue worker). The v1.1.0 baseline (17 / 16 / 2) is in
 // the history of this file.
 // SECURITY TEST FIXTURE ONLY - NOT PRODUCTION READY: see backend/chat/README.md.
@@ -732,7 +732,7 @@ tcase('SEC-ORACLE-02', 'finding', 'A relation to a record answers the same wheth
   await relationProbe(ctx, 'conv_ref', f.c, missingRecordId());
 });
 
-// Reclassified secure for Core 1.1.2 RC2 (A.4, identity privacy): an app user may name only
+// Reclassified secure for Core 1.1.2 RC3 (A.4, identity privacy): an app user may name only
 // themselves, the record's ACL grantees and ids already on a record they can read; any other id
 // answers exactly like a missing user. Proven or refuted by this run; 1.1.1 and RC1 were XFAIL.
 tcase('SEC-ORACLE-03', 'finding', 'A relation to an app user answers the same whether the user exists or not', { expect: 'secure', finding: 'F6', severity: 'Low' }, async (ctx) => {
@@ -809,7 +809,7 @@ tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\
 process.on('unhandledRejection', (e) => { console.error(`chat security: unhandled rejection: ${e?.message ?? e}`); process.exit(1); });
 
 // The registered inventory, checked so a case can never disappear unnoticed.
-// Against Core 1.1.2 RC2: 11 findings fixed in 1.1.1 plus the app-user relation oracle
+// Against Core 1.1.2 RC3: 11 findings fixed in 1.1.1 plus the app-user relation oracle
 // (SEC-ORACLE-03, A.4) are expected secure; F1/F2 remain known residual vulnerabilities. The
 // 1.1.1/RC1 baseline (28 / 7 / 0) is in the history of this file. Previously:
 // Against Core 1.1.1 and 1.1.2 RC1: 11 findings fixed in 1.1.1 are expected secure; F1/F2 and the
