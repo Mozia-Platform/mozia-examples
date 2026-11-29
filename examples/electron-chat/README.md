@@ -62,7 +62,7 @@ build without configuration opens on a screen that names the missing value.
 | The renderer can't reach the network: CSP `default-src 'none'`, `connect-src 'none'`, no inline script or style | `src/renderer/index.html` |
 | One narrow API, `window.chat`, never `ipcRenderer` itself | `src/preload/preload.cjs` |
 | Every IPC call checks its sender (the app's own window and file) and its arguments, and answers plain data | `src/main/ipc.js` |
-| The session token stays in the main process, encrypted with `safeStorage`; without OS encryption it isn't stored | `src/main/session-store.js` |
+| The session token stays in the main process, encrypted with `safeStorage`. Without real OS encryption it isn't stored: none available, or on Linux the `basic_text` fallback or an unknown backend. The user then signs in on each launch. | `src/main/session-store.js` |
 | Mozia (reads, realtime) and the relay (writes) are called from the main process only | `src/main/chat-service.js` |
 
 `npm run lint` (`scripts/check-security.mjs`) fails if any of these is weakened, if the
