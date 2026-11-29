@@ -28,7 +28,7 @@
 //   chat-demo-users.env  demo user emails and passwords (mode 0600)
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -95,12 +95,16 @@ const lineAfter = (out, label) => {
   return i >= 0 ? (lines[i + 1] ?? '').trim() : '';
 };
 const secret = () => `Mz-${randomBytes(12).toString('hex')}-Chat!`;
+// `mode` applies only when a file is created, so it is set again on every write: a file left
+// with broader permissions by an earlier run is narrowed too.
 function writeEnv(name, values, mode) {
   const body = Object.entries(values).map(([k, v]) => `${k}=${v}`).join('\n') + '\n';
   writeFileSync(join(OUT, name), body, { mode });
+  chmodSync(join(OUT, name), mode);
 }
 
 mkdirSync(OUT, { recursive: true, mode: 0o700 });
+chmodSync(OUT, 0o700); // also when the Tasks provisioning created it first
 const adminPassword = await readPassword();
 try {
   mozia(['login', '--server', serverURL, '--email', adminEmail, '--password-stdin'], `${adminPassword}\n`);
