@@ -149,13 +149,50 @@ jobs:
       - checkout
       - run: test -f examples/react-native/package.json || { echo "examples/react-native is missing"; exit 1; }
       - run: scripts/ci/install-toolchain.sh node
-      - run: cd examples/react-native && npm ci --no-audit --no-fund && npm test
-      - run: cd examples/react-native/android && ./gradlew --no-daemon assembleDebug
-      # React Native 0.77 default output; confirm when the example exists.
-      - run: mkdir -p /tmp/apk && cp examples/react-native/android/app/build/outputs/apk/debug/app-debug.apk "/tmp/apk/mozia-react-native-DEBUG-${CIRCLE_SHA1:0:7}.apk"
+      # React Native 0.77 is built and supported on JDK 17; the image defaults to 21.
+      - run:
+          name: Use JDK 17 for this job (the image default is 21)
+          command: |
+            JDK17=/usr/lib/jvm/java-1.17.0-openjdk-amd64
+            [ -x "$JDK17/bin/java" ] || { echo "JDK 17 not found at $JDK17"; ls /usr/lib/jvm; exit 1; }
+            echo "export JAVA_HOME=$JDK17" >> "$BASH_ENV"
+            echo 'export PATH="$JAVA_HOME/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: PUBLIC app configuration (device backend if configured, else placeholders)
+          command: scripts/ci/android-public-env.sh
+      - run:
+          name: Dependencies (npm ci once package-lock.json is committed) and Jest
+          command: |
+            cd examples/react-native
+            if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+            npm test -- --ci
+      - run:
+          name: Bundle configuration, then the Android project from the official 0.77.3 template
+          command: |
+            cd examples/react-native
+            node scripts/write-config.mjs ../../backend/.generated/public.env
+            ./prepare-android.sh
+      - run:
+          name: Debug APK with the JS bundle embedded (no emulator)
+          command: cd examples/react-native/android && ./gradlew --no-daemon --console=plain assembleDebug
+      # React Native 0.77 default output; confirm with the first build.
+      - run:
+          name: Collect the debug APK (debug-signed with this job's throwaway key; not a release)
+          command: |
+            mkdir -p /tmp/apk
+            cp examples/react-native/android/app/build/outputs/apk/debug/app-debug.apk \
+              "/tmp/apk/mozia-react-native-DEBUG-$(cat /tmp/apk-mode)-${CIRCLE_SHA1:0:7}.apk"
+      # The resolved lockfile, to commit after the first green build (examples/react-native/README.md).
+      - run:
+          name: Keep the resolved package-lock.json
+          when: always
+          command: mkdir -p /tmp/rn-lock && cp examples/react-native/package-lock.json /tmp/rn-lock/ || true
       - store_artifacts:
           path: /tmp/apk
           destination: debug-apk
+      - store_artifacts:
+          path: /tmp/rn-lock
+          destination: react-native-package-lock
 
   flutter-android-build:
     executor: android
