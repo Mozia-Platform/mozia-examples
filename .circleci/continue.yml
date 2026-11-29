@@ -15,10 +15,10 @@ parameters:
   ci_config: { type: boolean, default: false }
   full_matrix: { type: boolean, default: false }
   run_macos: { type: boolean, default: false }
-  # QUALIFICATION PIN (branch verify/core-1.1.2-rc1 only): Mozia Core 1.1.2 RC1,
-  # rc/core-1.1.2-rc1 = 51dc9a2 (tree d21bcbf). Not a release; main stays pinned to v1.1.1
-  # (ce323e4).
-  core_sha: { type: string, default: 51dc9a24defbb55a7ed262f945bf883dffbd8086 }
+  # QUALIFICATION PIN (this verification branch only): Mozia Core 1.1.2 RC2,
+  # rc/core-1.1.2-rc2 = c4609c8 (tree fbde37a). RC1 (51dc9a2) was qualified here by pipeline
+  # #17. Not a release; main stays pinned to v1.1.1 (ce323e4).
+  core_sha: { type: string, default: c4609c8bd8f8da43afb885bfc693b4d5e0dad13c }
 
 executors:
   linux:

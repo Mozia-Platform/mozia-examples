@@ -1,4 +1,4 @@
-// Chat security qualification on a real Mozia Core (this branch: Core 1.1.2 RC1 51dc9a2; main:
+// Chat security qualification on a real Mozia Core (this branch: Core 1.1.2 RC2 c4609c8; main:
 // v1.1.1 = ce323e4; PostgreSQL 16, Reverb, queue worker). The v1.1.0 baseline (17 / 16 / 2) is in
 // the history of this file.
 // SECURITY TEST FIXTURE ONLY - NOT PRODUCTION READY: see backend/chat/README.md.
@@ -732,7 +732,10 @@ tcase('SEC-ORACLE-02', 'finding', 'A relation to a record answers the same wheth
   await relationProbe(ctx, 'conv_ref', f.c, missingRecordId());
 });
 
-tcase('SEC-ORACLE-03', 'finding', 'A relation to an app user answers the same whether the user exists or not', { expect: 'vulnerable', finding: 'F6', severity: 'Low' }, async (ctx) => {
+// Reclassified secure for Core 1.1.2 RC2 (A.4, identity privacy): an app user may name only
+// themselves, the record's ACL grantees and ids already on a record they can read; any other id
+// answers exactly like a missing user. Proven or refuted by this run; 1.1.1 and RC1 were XFAIL.
+tcase('SEC-ORACLE-03', 'finding', 'A relation to an app user answers the same whether the user exists or not', { expect: 'secure', finding: 'F6', severity: 'Low' }, async (ctx) => {
   await relationProbe(ctx, 'user_ref', alice.id, missingUserId());
 });
 
@@ -806,9 +809,12 @@ tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\
 process.on('unhandledRejection', (e) => { console.error(`chat security: unhandled rejection: ${e?.message ?? e}`); process.exit(1); });
 
 // The registered inventory, checked so a case can never disappear unnoticed.
+// Against Core 1.1.2 RC2: 11 findings fixed in 1.1.1 plus the app-user relation oracle
+// (SEC-ORACLE-03, A.4) are expected secure; F1/F2 remain known residual vulnerabilities. The
+// 1.1.1/RC1 baseline (28 / 7 / 0) is in the history of this file. Previously:
 // Against Core 1.1.1 and 1.1.2 RC1: 11 findings fixed in 1.1.1 are expected secure; F1/F2 and the
 // app-user relation oracle (SEC-ORACLE-03) remain known residual vulnerabilities.
-const EXPECTED_INVENTORY = { secure: 28, vulnerable: 7, hypothesis: 0 };
+const EXPECTED_INVENTORY = { secure: 29, vulnerable: 6, hypothesis: 0 };
 const inventory = cases.reduce((n, c) => ({ ...n, [c.expect]: (n[c.expect] ?? 0) + 1 }), {});
 
 const results = [];
@@ -820,7 +826,7 @@ console.log('== Chat SECURITY QUALIFICATION (baseline; NOT a release gate). Ever
 console.log(`== Registered: ${cases.length} cases (expect secure ${inventory.secure ?? 0}, known vulnerable ${inventory.vulnerable ?? 0}, hypothesis ${inventory.hypothesis ?? 0})`);
 const inventoryMatches = Object.keys({ ...inventory, ...EXPECTED_INVENTORY }).every((k) => (inventory[k] ?? 0) === (EXPECTED_INVENTORY[k] ?? 0));
 if (!inventoryMatches || cases.length !== 35 || new Set(cases.map((c) => c.id)).size !== cases.length) {
-  results.push({ id: 'INVENTORY', group: 'setup', title: 'The registered cases match the documented inventory (28 / 7 / 0, unique ids)', expect: 'secure', classification: 'FAIL', message: `registered ${JSON.stringify(inventory)}, documented ${JSON.stringify(EXPECTED_INVENTORY)}`, evidence: {}, ms: 0 });
+  results.push({ id: 'INVENTORY', group: 'setup', title: 'The registered cases match the documented inventory (29 / 6 / 0, unique ids)', expect: 'secure', classification: 'FAIL', message: `registered ${JSON.stringify(inventory)}, documented ${JSON.stringify(EXPECTED_INVENTORY)}`, evidence: {}, ms: 0 });
 }
 
 try {
