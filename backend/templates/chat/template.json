@@ -1,0 +1,80 @@
+{
+  "name": "chat",
+  "description": "Mozia Chat with a trusted relay: app users READ conversations and messages under Core's record ACLs; only the chat relay (backend/chat-relay) writes them. NOT YET SECURITY-QUALIFIED: the Secure Chat gate is closed.",
+  "collections": [
+    {
+      "name": "conversations",
+      "description": "Mozia Chat: one record per conversation, written by the relay; readable by its current members",
+      "app_user": "read",
+      "schema": {
+        "fields": [
+          { "name": "title", "type": "string", "required": true },
+          { "name": "member_ids", "type": "array" },
+          { "name": "creator_id", "type": "relation", "target_collection": "app_users", "mode": "one" }
+        ],
+        "strict": true
+      }
+    },
+    {
+      "name": "messages",
+      "description": "Mozia Chat: one record per message, written by the relay with the verified sender; readable by the conversation's current members",
+      "app_user": "read",
+      "schema": {
+        "fields": [
+          { "name": "conversation_id", "type": "relation", "target_collection": "conversations", "mode": "one", "required": true },
+          { "name": "body", "type": "text", "required": true },
+          { "name": "sender_id", "type": "relation", "target_collection": "app_users", "mode": "one", "required": true },
+          { "name": "sender_name", "type": "string" },
+          { "name": "client_msg_id", "type": "string" }
+        ],
+        "strict": true
+      }
+    },
+    {
+      "name": "relay_users",
+      "description": "Chat relay state (server only): users who opened the chat app, and whether they are listed in its directory",
+      "app_user": null,
+      "schema": {
+        "fields": [
+          { "name": "user_id", "type": "integer", "required": true },
+          { "name": "name", "type": "string" },
+          { "name": "discoverable", "type": "boolean" }
+        ],
+        "strict": true
+      }
+    },
+    {
+      "name": "relay_conversations",
+      "description": "Chat relay state (server only): the authoritative members of each conversation",
+      "app_user": null,
+      "schema": {
+        "fields": [
+          { "name": "conversation_id", "type": "integer", "required": true },
+          { "name": "creator_id", "type": "integer", "required": true },
+          { "name": "member_ids", "type": "array" },
+          { "name": "rewrite_pending", "type": "boolean" }
+        ],
+        "strict": true
+      }
+    },
+    {
+      "name": "relay_messages",
+      "description": "Chat relay state (server only): an index of each conversation's messages, for revocation and duplicate-safe sends",
+      "app_user": null,
+      "schema": {
+        "fields": [
+          { "name": "conversation_id", "type": "integer", "required": true },
+          { "name": "message_id", "type": "integer", "required": true },
+          { "name": "sender_id", "type": "integer", "required": true },
+          { "name": "client_msg_id", "type": "string" }
+        ],
+        "strict": true
+      }
+    }
+  ],
+  "relay_key": {
+    "type": "rest_api_key",
+    "name": "Chat relay",
+    "scopes": ["records.read", "records.create", "records.update"]
+  }
+}
