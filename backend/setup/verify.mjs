@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { Mozia, MoziaError } from '@mozia/js';
 
 const BACKEND = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +39,9 @@ await check('tasks collection has the strict schema', async () => {
   const fields = (col.schema?.fields ?? []).map((f) => `${f.name}:${f.type}${f.required ? '!' : ''}`).join(',');
   expect(col.schema?.strict === true, 'schema is not strict');
   expect(fields === 'title:string!,done:boolean,notes:text', `fields are ${fields}`);
-  expect(JSON.stringify(col.app_user_permissions) === '{"create":true,"read":true,"update":true,"delete":true}',
+  // Compared as objects: key order is not part of the contract (MySQL's JSON type reorders keys),
+  // while types are (true, never 1 or "1").
+  expect(isDeepStrictEqual(col.app_user_permissions, { create: true, read: true, update: true, delete: true }),
     `app_user_permissions ${JSON.stringify(col.app_user_permissions)}`);
   expect(col.public_key_permissions == null, 'public keys have access');
 });
