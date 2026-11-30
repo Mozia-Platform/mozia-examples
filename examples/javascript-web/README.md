@@ -23,7 +23,8 @@ Requires Node.js 20.19+ or 22.12+.
 
 ## Configuration
 
-`.env.local` (git-ignored) holds four **public** values:
+`.env.local` (git-ignored) holds four **public** values. Provisioning writes it; to fill it in
+by hand instead, copy [`.env.example`](.env.example) to `.env.local` and set each value:
 
 ```
 MOZIA_PUBLIC_SERVER_URL=http://127.0.0.1:8080
