@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:mozia_flutter/mozia_flutter.dart';
 
@@ -20,7 +22,16 @@ class TasksController extends ChangeNotifier {
     this.timeout = const Duration(seconds: 15),
     this.pageSize = 50,
   }) : _anonymous = Mozia(
-          config: MoziaConfig(serverURL: environment.serverURL, appKey: environment.appKey),
+          config: MoziaConfig(
+            serverURL: environment.serverURL,
+            appKey: environment.appKey,
+            // The public Reverb settings (when provisioned) are used only by livequery; the
+            // signed-in client made with withSession inherits them.
+            reverbKey: environment.reverb?.key,
+            reverbHost: environment.reverb?.host,
+            reverbPort: environment.reverb?.port,
+            reverbSecure: environment.reverb?.secure,
+          ),
         );
 
   final MoziaEnvironment environment;
@@ -33,6 +44,12 @@ class TasksController extends ChangeNotifier {
   final Mozia _anonymous;
   Mozia? _client;
   bool _disposed = false;
+
+  /// The realtime subscription, when there is one.
+  MoziaLiveQuerySubscription? _liveSub;
+
+  /// Realtime (Beta) status line, or null when realtime is off or idle.
+  String? live;
 
   Phase phase = Phase.restoring;
   String? email;
@@ -163,6 +180,7 @@ class TasksController extends ChangeNotifier {
     nextCursor = null;
     filter = Filter.all;
     searchResults = null;
+    live = null;
     error = null;
     notice = null;
     notifyListeners();
@@ -171,9 +189,11 @@ class TasksController extends ChangeNotifier {
     } catch (e) {
       await _report(e);
     }
+    unawaited(_startLive());
   }
 
   Future<void> _signedOut(String? message) async {
+    await _stopLive(); // while the session can still unsubscribe
     await store.clear();
     _client = null;
     phase = Phase.signedOut;
@@ -182,6 +202,7 @@ class TasksController extends ChangeNotifier {
     nextCursor = null;
     filter = Filter.all;
     searchResults = null;
+    live = null;
     loadingTasks = false;
     error = null;
     notice = message;
@@ -288,6 +309,98 @@ class TasksController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- realtime (Beta) -----------------------------------------------------------------
+  // Optional: on only when provisioning wrote Core's public Reverb settings. Delivery is best
+  // effort with no replay, so after every reconnect (onConnected again) the list is read from
+  // Core again. The SDK's transport reconnects a dropped socket on its own.
+
+  Future<void> _startLive() async {
+    final reverb = environment.reverb;
+    final current = _client;
+    if (reverb == null || current == null) return;
+    live = 'Live updates (Beta): connecting…';
+    notifyListeners();
+    var connectedBefore = false;
+    try {
+      final sub = await current.livequery.subscribe(
+        _appId,
+        environment.tasksCollectionName,
+        onEnter: (record) => _applyLive(Task.fromRecord(record), created: true),
+        onUpdate: (record) => _applyLive(Task.fromRecord(record), created: false),
+        onLeave: (record) => _removeLive(record.id),
+        onSubscribed: () {
+          live = 'Live updates (Beta): on';
+          notifyListeners();
+        },
+        onConnected: () {
+          if (connectedBefore) unawaited(_reloadForLive()); // missed events are not replayed
+          connectedBefore = true;
+        },
+        onDisconnected: () {
+          live = 'Live updates (Beta): reconnecting…';
+          notifyListeners();
+        },
+        onError: (e) {
+          if (_client == current && isUnauthenticated(e)) {
+            unawaited(_signedOut('Your session has ended. Please log in again.')
+                .then((_) => notifyListeners()));
+            return;
+          }
+          live = 'Live updates (Beta) stopped: ${describeError(e)}. Refresh to see changes.';
+          notifyListeners();
+        },
+      );
+      if (_client != current) {
+        unawaited(sub.unsubscribe()); // signed out meanwhile
+        return;
+      }
+      _liveSub = sub;
+    } catch (e) {
+      live = 'Live updates (Beta) unavailable: ${describeError(e)}';
+      notifyListeners();
+    }
+  }
+
+  Future<void> _stopLive() async {
+    final sub = _liveSub;
+    _liveSub = null;
+    live = null;
+    if (sub != null) {
+      try {
+        await sub.unsubscribe();
+      } catch (_) {
+        // the subscription ends with the session anyway
+      }
+    }
+  }
+
+  /// The same task can arrive from the app's own write and from realtime: keyed by id.
+  void _applyLive(Task task, {required bool created}) {
+    if (tasks.any((t) => t.id == task.id)) {
+      tasks = [for (final t in tasks) if (t.id == task.id) task else t];
+    } else if (created) {
+      tasks = [task, ...tasks];
+    } else {
+      return;
+    }
+    notifyListeners();
+  }
+
+  void _removeLive(int id) {
+    if (!tasks.any((t) => t.id == id)) return;
+    tasks = tasks.where((t) => t.id != id).toList();
+    notifyListeners();
+  }
+
+  Future<void> _reloadForLive() async {
+    try {
+      await _loadFirstPage();
+    } catch (e) {
+      await _report(e);
+      notifyListeners();
+    }
+  }
+
   Future<bool> _update(Task task, Map<String, dynamic> changes, Task sent) =>
       _operation(() async {
         final saved = await _call(
@@ -367,6 +480,7 @@ class TasksController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_stopLive());
     super.dispose();
   }
 }

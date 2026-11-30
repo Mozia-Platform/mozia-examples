@@ -14,6 +14,8 @@ const environment = MoziaEnvironment(
   appKey: 'mz_client_test',
   appId: 1,
   tasksCollectionId: 1,
+  tasksCollectionName: 'tasks',
+  reverb: null,
 );
 
 void main() {

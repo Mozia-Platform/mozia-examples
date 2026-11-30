@@ -344,6 +344,15 @@ class _TaskListState extends State<TaskList> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Text('Signed in as ${c.email}', key: const Key('account')),
           ),
+        if (c.live != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Text(
+              c.live!,
+              key: const Key('live'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Row(

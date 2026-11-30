@@ -10,12 +10,20 @@ class MoziaEnvironment {
     required this.appKey,
     required this.appId,
     required this.tasksCollectionId,
+    required this.tasksCollectionName,
+    required this.reverb,
   });
 
   final String serverURL;
   final String appKey;
   final int appId;
   final int tasksCollectionId;
+
+  /// Realtime addresses collections by name; provisioning names this one `tasks`.
+  final String tasksCollectionName;
+
+  /// Core's public Reverb settings, or null when realtime (Beta) is not provisioned.
+  final ReverbConfig? reverb;
 
   /// The values compiled into this build.
   static const Map<String, String> compiledValues = {
@@ -25,6 +33,11 @@ class MoziaEnvironment {
     'MOZIA_PUBLIC_TASKS_COLLECTION_ID':
         String.fromEnvironment('MOZIA_PUBLIC_TASKS_COLLECTION_ID'),
     'MOZIA_ANDROID_SERVER_URL': String.fromEnvironment('MOZIA_ANDROID_SERVER_URL'),
+    // Optional, realtime (Beta): Core's public Reverb settings. The Reverb app KEY is public.
+    'MOZIA_PUBLIC_REVERB_KEY': String.fromEnvironment('MOZIA_PUBLIC_REVERB_KEY'),
+    'MOZIA_PUBLIC_REVERB_HOST': String.fromEnvironment('MOZIA_PUBLIC_REVERB_HOST'),
+    'MOZIA_PUBLIC_REVERB_PORT': String.fromEnvironment('MOZIA_PUBLIC_REVERB_PORT'),
+    'MOZIA_PUBLIC_REVERB_SECURE': String.fromEnvironment('MOZIA_PUBLIC_REVERB_SECURE'),
   };
 
   static final RegExp _publicKey = RegExp(r'^mz_(client|javascript)_\w+$');
@@ -91,8 +104,52 @@ class MoziaEnvironment {
       appKey: appKey,
       appId: id('MOZIA_PUBLIC_APP_ID'),
       tasksCollectionId: id('MOZIA_PUBLIC_TASKS_COLLECTION_ID'),
+      tasksCollectionName: 'tasks',
+      reverb: _parseReverb(values, android: android),
     );
   }
+
+  /// Realtime (Beta) is on only when provisioning wrote Core's public Reverb settings. The key,
+  /// host and port are needed together; a partial set is a configuration error. On Android a
+  /// loopback Reverb host is rewritten to the emulator's 10.0.2.2, like the server URL.
+  static ReverbConfig? _parseReverb(
+    Map<String, String> values, {
+    required bool android,
+  }) {
+    final key = (values['MOZIA_PUBLIC_REVERB_KEY'] ?? '').trim();
+    var host = (values['MOZIA_PUBLIC_REVERB_HOST'] ?? '').trim();
+    final port = (values['MOZIA_PUBLIC_REVERB_PORT'] ?? '').trim();
+    if (key.isEmpty && host.isEmpty && port.isEmpty) return null; // realtime not provisioned
+    if (key.isEmpty || host.isEmpty || !_positiveInteger.hasMatch(port)) {
+      throw const ConfigurationError(
+        'Realtime needs MOZIA_PUBLIC_REVERB_KEY, _HOST and a numeric _PORT together, or none of them.',
+      );
+    }
+    if (android) {
+      host = host == '127.0.0.1' || host == 'localhost' ? '10.0.2.2' : host;
+    }
+    return ReverbConfig(
+      key: key,
+      host: host,
+      port: int.parse(port),
+      secure: (values['MOZIA_PUBLIC_REVERB_SECURE'] ?? '').trim() == 'true',
+    );
+  }
+}
+
+/// The PUBLIC Reverb connection values (the app key is public, like a Pusher key).
+class ReverbConfig {
+  const ReverbConfig({
+    required this.key,
+    required this.host,
+    required this.port,
+    required this.secure,
+  });
+
+  final String key;
+  final String host;
+  final int port;
+  final bool secure;
 }
 
 /// The build's configuration is missing or unsafe. The app shows [message] instead of starting.
