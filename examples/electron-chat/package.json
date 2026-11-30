@@ -5,7 +5,9 @@
   "description": "Mozia Chat for desktop (Electron), on the published @mozia/js 0.3.0 and the trusted chat relay. NOT YET SECURITY-QUALIFIED.",
   "type": "module",
   "main": "src/main/main.js",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "config": "node scripts/write-config.mjs",
     "dev": "vite build && electron .",
@@ -15,7 +17,7 @@
     "build:linux": "vite build && electron-builder --linux tar.gz --publish never"
   },
   "dependencies": {
-    "@mozia/js": "0.3.0",
+    "@mozia/js": "^0.4.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
@@ -27,14 +29,26 @@
   "build": {
     "appId": "io.mozia.examples.chat",
     "productName": "Mozia Chat",
-    "directories": { "output": "dist" },
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "package.json",
       "src/main/**",
       "src/preload/**",
       "build/renderer/**"
     ],
-    "linux": { "target": ["tar.gz"], "category": "Network" },
-    "mac": { "target": ["dir"], "category": "public.app-category.social-networking" }
+    "linux": {
+      "target": [
+        "tar.gz"
+      ],
+      "category": "Network"
+    },
+    "mac": {
+      "target": [
+        "dir"
+      ],
+      "category": "public.app-category.social-networking"
+    }
   }
 }

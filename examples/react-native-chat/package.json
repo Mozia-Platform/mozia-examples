@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@mozia/js": "0.3.0",
-    "@mozia/react-native": "0.2.0",
+    "@mozia/js": "^0.4.0",
+    "@mozia/react-native": "^0.3.0",
     "@react-native-community/netinfo": "11.4.1",
     "react": "18.3.1",
     "react-native": "0.77.3",
