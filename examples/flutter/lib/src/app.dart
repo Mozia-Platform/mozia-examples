@@ -291,15 +291,26 @@ class TaskList extends StatefulWidget {
 
 class _TaskListState extends State<TaskList> {
   final _newTitle = TextEditingController();
+  final _search = TextEditingController();
 
   @override
   void dispose() {
     _newTitle.dispose();
+    _search.dispose();
     super.dispose();
   }
 
   Future<void> _add() async {
     if (await widget.controller.add(_newTitle.text)) _newTitle.clear();
+  }
+
+  Future<void> _runSearch() async {
+    await widget.controller.search(_search.text);
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    widget.controller.clearSearch();
   }
 
   Future<void> _rename(Task task) async {
@@ -313,11 +324,18 @@ class _TaskListState extends State<TaskList> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final tasks = c.tasks;
-    final done = tasks.where((t) => t.done).length;
-    final summary = tasks.isEmpty
-        ? (c.loadingTasks ? 'Loading tasks…' : 'No tasks yet. Add your first one above.')
-        : '$done of ${tasks.length} done';
+    final rows = c.displayedTasks;
+    final searching = c.searchResults != null;
+    final done = c.tasks.where((t) => t.done).length;
+    final filterNote = c.filter == Filter.all ? '' : ' (${c.filter.name})';
+    final summary = searching
+        ? (c.searchResults!.isEmpty
+            ? 'No tasks match your search.'
+            : '${rows.length} search result${rows.length == 1 ? '' : 's'}$filterNote')
+        : c.tasks.isEmpty
+            ? (c.loadingTasks ? 'Loading tasks…' : 'No tasks yet. Add your first one above.')
+            : '$done of ${c.tasks.length}${c.nextCursor != null ? '+' : ''} done'
+                '${c.filter == Filter.all ? '' : ', showing ${c.filter.name}'}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -350,14 +368,62 @@ class _TaskListState extends State<TaskList> {
           ),
         ),
         Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('search'),
+                  controller: _search,
+                  maxLength: 200,
+                  decoration: const InputDecoration(
+                    labelText: 'Search',
+                    counterText: '',
+                  ),
+                  textInputAction: TextInputAction.search,
+                  autocorrect: false,
+                  onSubmitted: c.busy ? null : (_) => _runSearch(),
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton(
+                key: const Key('search-submit'),
+                onPressed: c.busy ? null : _runSearch,
+                child: const Text('Search'),
+              ),
+              if (searching) ...[
+                const SizedBox(width: 8),
+                TextButton(
+                  key: const Key('search-clear'),
+                  onPressed: c.busy ? null : _clearSearch,
+                  child: const Text('Clear'),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: SegmentedButton<Filter>(
+            key: const Key('filter'),
+            segments: const [
+              ButtonSegment(value: Filter.all, label: Text('All')),
+              ButtonSegment(value: Filter.active, label: Text('Active')),
+              ButtonSegment(value: Filter.done, label: Text('Done')),
+            ],
+            selected: {c.filter},
+            onSelectionChanged: (selection) => c.setFilter(selection.first),
+          ),
+        ),
+        Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(summary, key: const Key('summary')),
         ),
         Expanded(
           child: ListView.builder(
-            itemCount: tasks.length + (c.nextCursor == null ? 0 : 1),
+            itemCount: rows.length + (!searching && c.nextCursor != null ? 1 : 0),
             itemBuilder: (context, index) {
-              if (index == tasks.length) {
+              if (index == rows.length) {
                 return Padding(
                   padding: const EdgeInsets.all(16),
                   child: OutlinedButton(
@@ -367,7 +433,7 @@ class _TaskListState extends State<TaskList> {
                   ),
                 );
               }
-              final task = tasks[index];
+              final task = rows[index];
               return ListTile(
                 key: ValueKey('task-${task.id}'),
                 leading: Checkbox(

@@ -8,6 +8,9 @@ import 'task.dart';
 
 enum Phase { restoring, restoreFailed, signedOut, signedIn }
 
+/// The All/Active/Done view filter, applied over the tasks or the search hits.
+enum Filter { all, active, done }
+
 /// All Mozia calls go through the published Flutter SDK (mozia_flutter). The signed-in client
 /// lives only here and in the [TokenStore].
 class TasksController extends ChangeNotifier {
@@ -37,6 +40,12 @@ class TasksController extends ChangeNotifier {
 
   /// Core's cursor for the next page, or null on the last one.
   String? nextCursor;
+
+  /// The active view filter.
+  Filter filter = Filter.all;
+
+  /// Null while showing the task list; a list while showing search hits.
+  List<Task>? searchResults;
   bool loadingTasks = false;
   bool busy = false;
   String? error;
@@ -44,6 +53,19 @@ class TasksController extends ChangeNotifier {
 
   int get _appId => environment.appId;
   int get _collectionId => environment.tasksCollectionId;
+
+  /// The rows a screen shows: the search hits or the task list, narrowed by the filter.
+  List<Task> get displayedTasks {
+    final base = searchResults ?? tasks;
+    switch (filter) {
+      case Filter.active:
+        return base.where((t) => !t.done).toList();
+      case Filter.done:
+        return base.where((t) => t.done).toList();
+      case Filter.all:
+        return base;
+    }
+  }
 
   // ---- session -------------------------------------------------------------------------
 
@@ -139,6 +161,8 @@ class TasksController extends ChangeNotifier {
     email = userEmail;
     tasks = const [];
     nextCursor = null;
+    filter = Filter.all;
+    searchResults = null;
     error = null;
     notice = null;
     notifyListeners();
@@ -156,6 +180,8 @@ class TasksController extends ChangeNotifier {
     email = null;
     tasks = const [];
     nextCursor = null;
+    filter = Filter.all;
+    searchResults = null;
     loadingTasks = false;
     error = null;
     notice = message;
@@ -226,6 +252,39 @@ class TasksController extends ChangeNotifier {
 
   void dismissError() {
     error = null;
+    notifyListeners();
+  }
+
+  // ---- search & filter -----------------------------------------------------------------
+
+  /// Searches the caller's readable records with Core's `GET /search` (a Beta substring
+  /// match). An empty query clears the search and returns to the task list.
+  Future<bool> search(String rawQuery) {
+    final q = rawQuery.trim();
+    if (q.isEmpty) {
+      clearSearch();
+      return Future.value(true);
+    }
+    return _operation(() async {
+      final page = await _call(_signedInClient().records.search(
+        _appId,
+        q,
+        collectionId: _collectionId,
+        limit: pageSize,
+      ));
+      searchResults = page.data.map(Task.fromRecord).toList();
+    });
+  }
+
+  void clearSearch() {
+    if (searchResults == null) return;
+    searchResults = null;
+    notifyListeners();
+  }
+
+  void setFilter(Filter next) {
+    if (filter == next) return;
+    filter = next;
     notifyListeners();
   }
 
