@@ -6,6 +6,13 @@ enum Phase {
     case restoring, restoreFailed, signedOut, signedIn
 }
 
+/// The All/Active/Done view filter, applied over the tasks or the search hits.
+enum Filter: String, CaseIterable, Identifiable {
+    case all, active, done
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+}
+
 /// All Mozia calls go through the published Mozia Swift package. The signed-in client lives
 /// only here and in the TokenStore.
 @MainActor
@@ -16,10 +23,24 @@ final class TasksModel {
     private(set) var tasks: [TaskItem] = []
     /// Core's cursor for the next page, or nil on the last one.
     private(set) var nextCursor: String?
+    /// The active view filter.
+    private(set) var filter: Filter = .all
+    /// nil while showing the task list; a list while showing search hits.
+    private(set) var searchResults: [TaskItem]?
     private(set) var loadingTasks = false
     private(set) var busy = false
     var error: String?
     private(set) var notice: String?
+
+    /// The rows a screen shows: the search hits or the task list, narrowed by the filter.
+    var displayedTasks: [TaskItem] {
+        let base = searchResults ?? tasks
+        switch filter {
+        case .active: return base.filter { !$0.done }
+        case .done: return base.filter { $0.done }
+        case .all: return base
+        }
+    }
 
     @ObservationIgnored private let env: MoziaEnvironment
     @ObservationIgnored private let tokens: TokenStore
@@ -135,6 +156,8 @@ final class TasksModel {
         self.email = email
         tasks = []
         nextCursor = nil
+        filter = .all
+        searchResults = nil
         error = nil
         notice = nil
         do {
@@ -151,6 +174,8 @@ final class TasksModel {
         email = nil
         tasks = []
         nextCursor = nil
+        filter = .all
+        searchResults = nil
         loadingTasks = false
         error = nil
         self.notice = notice
@@ -246,6 +271,34 @@ final class TasksModel {
         )
         tasks = page.data.map(TaskItem.init(record:))
         nextCursor = page.meta?.nextCursor
+    }
+
+    // MARK: - Search & filter
+
+    /// Searches the caller's readable records with Core's `GET /search` (a Beta substring
+    /// match). An empty query clears the search and returns to the task list.
+    func search(_ rawQuery: String) async {
+        let q = rawQuery.trimmingCharacters(in: .whitespaces)
+        if q.isEmpty {
+            clearSearch()
+            return
+        }
+        await operation {
+            let page = try await self.signedInClient().records.search(
+                appId: self.appId, q: q, limit: Self.pageSize, collectionId: self.collectionId
+            )
+            self.searchResults = page.data.map(TaskItem.init(record:))
+        }
+    }
+
+    func clearSearch() {
+        guard searchResults != nil else { return }
+        searchResults = nil
+    }
+
+    func setFilter(_ next: Filter) {
+        guard filter != next else { return }
+        filter = next
     }
 
     // MARK: - Plumbing

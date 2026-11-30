@@ -139,15 +139,23 @@ private struct SignInView: View {
 private struct TaskListView: View {
     let model: TasksModel
     @State private var newTitle = ""
+    @State private var query = ""
     @State private var renaming: TaskItem?
     @State private var renameTitle = ""
 
     private var summary: String {
+        if let results = model.searchResults {
+            if results.isEmpty { return "No tasks match your search." }
+            let count = model.displayedTasks.count
+            let note = model.filter == .all ? "" : " (\(model.filter.rawValue))"
+            return "\(count) search result\(count == 1 ? "" : "s")\(note)"
+        }
         if model.tasks.isEmpty {
             return model.loadingTasks ? "Loading tasks…" : "No tasks yet. Add your first one above."
         }
         let done = model.tasks.filter(\.done).count
-        return "\(done) of \(model.tasks.count)\(model.nextCursor == nil ? "" : "+") done"
+        let note = model.filter == .all ? "" : ", showing \(model.filter.rawValue)"
+        return "\(done) of \(model.tasks.count)\(model.nextCursor == nil ? "" : "+") done\(note)"
     }
 
     var body: some View {
@@ -161,10 +169,29 @@ private struct TaskListView: View {
                         .onSubmit(add)
                     Button("Add", action: add).disabled(model.busy)
                 }
+                HStack {
+                    TextField("Search", text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit(runSearch)
+                        .accessibilityIdentifier("search")
+                    Button("Search", action: runSearch).disabled(model.busy)
+                    if model.searchResults != nil {
+                        Button("Clear", action: clearSearch).disabled(model.busy)
+                    }
+                }
+                Picker("Filter", selection: Binding(
+                    get: { model.filter },
+                    set: { model.setFilter($0) }
+                )) {
+                    ForEach(Filter.allCases) { filter in Text(filter.label).tag(filter) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("filter")
                 Text(summary).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("summary")
             }
             Section {
-                ForEach(model.tasks) { task in
+                ForEach(model.displayedTasks) { task in
                     HStack {
                         Toggle(isOn: Binding(
                             get: { task.done },
@@ -186,7 +213,7 @@ private struct TaskListView: View {
                         }
                     }
                 }
-                if model.nextCursor != nil {
+                if model.searchResults == nil && model.nextCursor != nil {
                     Button("Load more") { Task { await model.loadMore() } }
                         .disabled(model.busy)
                         .accessibilityIdentifier("load-more")
@@ -211,5 +238,15 @@ private struct TaskListView: View {
         Task {
             if await model.add(title) { newTitle = "" }
         }
+    }
+
+    private func runSearch() {
+        let q = query
+        Task { await model.search(q) }
+    }
+
+    private func clearSearch() {
+        query = ""
+        model.clearSearch()
     }
 }
