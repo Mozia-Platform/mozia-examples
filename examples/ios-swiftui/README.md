@@ -110,6 +110,36 @@ credits per run on `m4pro.medium`). It:
 2. builds the app **unsigned** for the iOS Simulator SDK. It produces no installable app and
    boots no simulator.
 
+## Dependency resolution and CI access (least privilege)
+
+The Mozia Swift package resolves from the **private** `mozia-ios` repository at the exact tag
+`1.0.0` (`XCRemoteSwiftPackageReference`, `kind = exactVersion`). The manifest keeps the
+**public HTTPS** URL `https://github.com/Mozia-Platform/mozia-ios.git`: no secret is committed,
+and the read credential is injected only at job runtime. A `Package.resolved` is not committed;
+the exact version pin in the project makes resolution deterministic.
+
+Grant CI read access with the **narrowest** credential that resolves one repo, nothing else, in
+this order of preference:
+
+1. **Read-only per-repo deploy key (preferred).** A deploy key is scoped to exactly
+   `Mozia-Platform/mozia-ios` and read-only by default, so it cannot read any other repo or
+   write anything. Add it to CircleCI as an additional SSH key for `github.com`, and have Git
+   use SSH for just that repo while the manifest URL stays HTTPS:
+   `git config --global url."git@github.com:Mozia-Platform/mozia-ios".insteadOf "https://github.com/Mozia-Platform/mozia-ios"`.
+2. **Fine-grained PAT on a machine user.** If an SSH key is not an option, a fine-grained
+   token limited to the single `mozia-ios` repo with **Contents: Read-only** and no other
+   scope, owned by a dedicated machine user (not a maintainer). Inject it through a job-scoped
+   credential helper for that one host/repo; never a classic PAT (those span every repo the
+   account can read).
+
+In both cases: store the secret in a **restricted CircleCI context** attached only to the
+`macos-builds` job, which is already behind `run_macos=true` **and** the `approve-macos` gate,
+so the credential is never present on the automatic PR pipeline. The `git ls-remote` preflight
+**fails the job closed** before any build time is spent when the credential is missing or has
+lost access. The token/key is never echoed (no `set -x` around it) and should be rotated on a
+fixed schedule and on any maintainer departure. Granting and rotating this credential is an
+**owner action** (see [docs/CI.md](../../docs/CI.md)).
+
 ## Known limitations
 
 - **Not compiled or run yet** (see Status).
