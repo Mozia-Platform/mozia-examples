@@ -11,6 +11,8 @@ const ui = {
   tabLogin: $('tab-login'), tabSignup: $('tab-signup'), nameRow: $('name-row'), confirmRow: $('confirm-row'),
   tasks: $('tasks'), newTask: $('new-task'), status: $('tasks-status'), list: $('task-list'),
   loadMore: $('load-more'), live: $('live'),
+  searchForm: $('search-form'), searchInput: $('search-input'), searchClear: $('search-clear'),
+  filterAll: $('filter-all'), filterActive: $('filter-active'), filterDone: $('filter-done'),
 };
 
 // Tasks per page. `?pageSize=` (1-100) overrides it, so the acceptance tests can page through
@@ -22,6 +24,8 @@ let mode = 'login';
 let tasks = []; // { id, title, done }, newest first
 let nextCursor = null; // Core's cursor for the next page, or null on the last one
 let stopLive = null; // ends the realtime subscription, when there is one
+let filter = 'all'; // 'all' | 'active' | 'done' — client-side view filter
+let searchResults = null; // null = showing the task list; an array = showing search hits
 
 // ---- messages -------------------------------------------------------------------------
 
@@ -93,6 +97,8 @@ function signedOut(message) {
   client = null;
   tasks = [];
   nextCursor = null;
+  searchResults = null;
+  filter = 'all';
   ui.list.replaceChildren();
   ui.loadMore.hidden = true;
   ui.account.hidden = true;
@@ -128,11 +134,27 @@ ui.logout.addEventListener('click', async () => {
 
 // ---- tasks ----------------------------------------------------------------------------
 
+// The view is either the task list or a set of search hits, narrowed by the active filter.
+function displayed() {
+  const base = searchResults !== null ? searchResults : tasks;
+  if (filter === 'active') return base.filter((t) => !t.done);
+  if (filter === 'done') return base.filter((t) => t.done);
+  return base;
+}
+
 function render() {
-  ui.list.replaceChildren(...tasks.map(renderTask));
-  ui.status.textContent = tasks.length === 0 ? 'No tasks yet. Add your first one above.'
-    : `${tasks.filter((t) => t.done).length} of ${tasks.length}${nextCursor ? '+' : ''} done`;
-  ui.loadMore.hidden = !nextCursor;
+  const rows = displayed();
+  ui.list.replaceChildren(...rows.map(renderTask));
+  if (searchResults !== null) {
+    ui.status.textContent = searchResults.length === 0 ? 'No tasks match your search.'
+      : `${rows.length} search result${rows.length === 1 ? '' : 's'}${filter === 'all' ? '' : ` (${filter})`}`;
+  } else {
+    ui.status.textContent = tasks.length === 0 ? 'No tasks yet. Add your first one above.'
+      : `${tasks.filter((t) => t.done).length} of ${tasks.length}${nextCursor ? '+' : ''} done${filter === 'all' ? '' : `, showing ${filter}`}`;
+  }
+  // "Load more" pages the full list; it is meaningless while showing search hits.
+  ui.loadMore.hidden = searchResults !== null || !nextCursor;
+  ui.searchClear.hidden = searchResults === null;
 }
 
 function renderTask(task) {
@@ -256,6 +278,45 @@ ui.newTask.addEventListener('submit', async (event) => {
     render();
   }
 });
+
+// ---- search & filter ------------------------------------------------------------------
+// Search goes to Core's `GET /search` (a Beta substring match over readable records); the
+// filter is applied in the browser, over either the hits or the loaded task list.
+
+async function runSearch(q) {
+  const term = q.trim();
+  if (!term) { clearSearch(); return; }
+  const result = await run([ui.searchInput], () => client.records.search(config.appId, {
+    q: term, collectionId: config.tasksCollectionId, limit: PAGE_SIZE,
+  }));
+  if (!result) return;
+  searchResults = result.data.map(toTask);
+  render();
+}
+
+function clearSearch() {
+  if (searchResults === null && ui.searchInput.value === '') return;
+  searchResults = null;
+  ui.searchInput.value = '';
+  render();
+}
+
+function setFilter(next) {
+  filter = next;
+  for (const [name, el] of [['all', ui.filterAll], ['active', ui.filterActive], ['done', ui.filterDone]]) {
+    el.setAttribute('aria-pressed', String(name === next));
+  }
+  render();
+}
+
+ui.searchForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  runSearch(ui.searchInput.value);
+});
+ui.searchClear.addEventListener('click', clearSearch);
+ui.filterAll.addEventListener('click', () => setFilter('all'));
+ui.filterActive.addEventListener('click', () => setFilter('active'));
+ui.filterDone.addEventListener('click', () => setFilter('done'));
 
 // ---- realtime (Beta) ------------------------------------------------------------------
 // Optional: on when provisioning wrote Core's Reverb settings. Delivery is best effort with no
