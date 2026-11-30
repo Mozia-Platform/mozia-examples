@@ -340,7 +340,7 @@ class TasksController extends ChangeNotifier {
           live = 'Live updates (Beta): reconnecting…';
           notifyListeners();
         },
-        onError: (e) {
+        onError: (e, _) {
           if (_client == current && isUnauthenticated(e)) {
             unawaited(_signedOut('Your session has ended. Please log in again.')
                 .then((_) => notifyListeners()));
