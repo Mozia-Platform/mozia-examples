@@ -9,8 +9,41 @@ const values = {
 const parse = (changes: Record<string, string> = {}, android = false, release = false) =>
   parseEnvironment({ ...values, ...changes }, { android, release });
 
-test('reads the four public values', () => {
-  expect(parse()).toEqual({ serverURL: 'http://127.0.0.1:8080', appKey: 'mz_client_abc123', appId: 3, tasksCollectionId: 7 });
+test('reads the public values; realtime is off with no Reverb settings', () => {
+  expect(parse()).toEqual({
+    serverURL: 'http://127.0.0.1:8080',
+    appKey: 'mz_client_abc123',
+    appId: 3,
+    tasksCollectionId: 7,
+    tasksCollectionName: 'tasks',
+    reverb: null,
+  });
+});
+
+test('reads the public Reverb settings together (realtime Beta)', () => {
+  const reverb = parse({
+    MOZIA_PUBLIC_REVERB_KEY: 'mozia',
+    MOZIA_PUBLIC_REVERB_HOST: '127.0.0.1',
+    MOZIA_PUBLIC_REVERB_PORT: '8081',
+    MOZIA_PUBLIC_REVERB_SECURE: 'false',
+  }).reverb;
+  expect(reverb).toEqual({ reverbKey: 'mozia', reverbHost: '127.0.0.1', reverbPort: 8081, reverbSecure: false });
+});
+
+test('on Android a loopback Reverb host becomes the emulator address', () => {
+  const reverb = parse({
+    MOZIA_PUBLIC_REVERB_KEY: 'mozia',
+    MOZIA_PUBLIC_REVERB_HOST: '127.0.0.1',
+    MOZIA_PUBLIC_REVERB_PORT: '8081',
+  }, true).reverb;
+  expect(reverb?.reverbHost).toBe('10.0.2.2');
+});
+
+test('refuses a partial Reverb configuration', () => {
+  expect(() => parse({ MOZIA_PUBLIC_REVERB_KEY: 'mozia' })).toThrow(ConfigurationError);
+  expect(() => parse({
+    MOZIA_PUBLIC_REVERB_KEY: 'mozia', MOZIA_PUBLIC_REVERB_HOST: '127.0.0.1', MOZIA_PUBLIC_REVERB_PORT: 'abc',
+  })).toThrow(ConfigurationError);
 });
 
 test("on Android, loopback becomes the emulator's 10.0.2.2 unless overridden", () => {

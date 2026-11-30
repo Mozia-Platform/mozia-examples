@@ -186,6 +186,7 @@ function TaskList({ store, state, theme }: { store: TasksStore; state: TasksStat
   return (
     <View style={[styles.body, styles.flex]}>
       {state.email ? <Text testID="account" style={{ color: theme.muted }}>Signed in as {state.email}</Text> : null}
+      {state.live ? <Text testID="live" style={{ color: theme.muted }}>{state.live}</Text> : null}
       <View style={styles.row}>
         <View style={styles.flex}>
           <Field label="New task" value={title} onChangeText={setTitle} theme={theme} testID="new-task"

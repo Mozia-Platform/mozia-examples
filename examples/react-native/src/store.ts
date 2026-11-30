@@ -24,6 +24,8 @@ export interface TasksState {
   online: boolean;
   error: string | null;
   notice: string | null;
+  /** Realtime (Beta) status line, or null when realtime is off or idle. */
+  live: string | null;
 }
 
 /** The rows a screen shows: the search hits or the task list, narrowed by the filter. */
@@ -50,6 +52,7 @@ const initialState: TasksState = {
   online: true,
   error: null,
   notice: null,
+  live: null,
 };
 
 /**
@@ -61,12 +64,21 @@ export class TasksStore {
   private readonly listeners = new Set<() => void>();
   private readonly anonymous: Mozia;
   private client: Client | null = null;
+  /** Ends the realtime subscription, when there is one. */
+  private stopLive: (() => void | Promise<void>) | null = null;
 
   constructor(
     private readonly env: MoziaEnvironment,
     private readonly tokens: TokenStore,
   ) {
-    this.anonymous = new Mozia({ serverURL: env.serverURL, appKey: env.appKey, timeoutMs: 15000 });
+    // The public Reverb settings (when provisioned) go on the base client; they are used only
+    // by livequery, and the signed-in client made with withSession inherits them.
+    this.anonymous = new Mozia({
+      serverURL: env.serverURL,
+      appKey: env.appKey,
+      timeoutMs: 15000,
+      ...(env.reverb ?? {}),
+    });
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -169,21 +181,23 @@ export class TasksStore {
     this.client = session;
     this.set({
       phase: 'signedIn', email, tasks: [], nextCursor: null,
-      filter: 'all', searchResults: null, error: null, notice: null,
+      filter: 'all', searchResults: null, error: null, notice: null, live: null,
     });
     try {
       await this.loadFirstPage();
     } catch (error) {
       await this.report(error);
     }
+    this.startLive();
   }
 
   private async signedOut(notice: string | null): Promise<void> {
+    this.stopLiveUpdates(); // while the session can still unsubscribe
     await this.tokens.clear();
     this.client = null;
     this.set({
       phase: 'signedOut', email: null, tasks: [], nextCursor: null,
-      filter: 'all', searchResults: null, loadingTasks: false, error: null, notice,
+      filter: 'all', searchResults: null, loadingTasks: false, error: null, notice, live: null,
     });
   }
 
@@ -293,6 +307,73 @@ export class TasksStore {
       this.set({ tasks: page.data.map(toTask), nextCursor: page.meta?.next_cursor ?? null });
     } finally {
       this.set({ loadingTasks: false });
+    }
+  }
+
+  // ---- realtime (Beta) -------------------------------------------------------------------
+  // Optional: on only when provisioning wrote Core's public Reverb settings. Delivery is best
+  // effort with no replay, so after every reconnect (onReady again) the list is read from Core
+  // again. pusher-js reconnects on its own after a dropped socket and when the device comes
+  // back online, so there is no manual resubscribe here.
+
+  private startLive(): void {
+    if (!this.env.reverb || !this.client) return;
+    const owner = this.client;
+    let readyBefore = false;
+    this.set({ live: 'Live updates (Beta): connecting…' });
+    owner.livequery
+      .subscribe(this.env.appId, this.env.tasksCollectionName, {}, {
+        onEnter: (record) => this.applyLive(toTask(record), true),
+        onUpdate: (record) => this.applyLive(toTask(record), false),
+        onLeave: (record) => this.removeLive(record.id),
+        onReady: () => {
+          this.set({ live: 'Live updates (Beta): on' });
+          if (readyBefore) void this.reloadForLive(); // missed events are not replayed
+          readyBefore = true;
+        },
+        onError: (error) => {
+          if (this.client === owner && isUnauthenticated(error)) {
+            void this.signedOut('Your session has ended. Please log in again.');
+            return;
+          }
+          this.set({ live: `Live updates (Beta) stopped: ${describeError(error)}. Refresh to see changes.` });
+        },
+      })
+      .then((stop) => {
+        if (this.client !== owner) { void Promise.resolve(stop()).catch(() => {}); return; } // signed out meanwhile
+        this.stopLive = stop;
+      })
+      .catch((error) => {
+        this.set({ live: `Live updates (Beta) unavailable: ${describeError(error)}` });
+      });
+  }
+
+  private stopLiveUpdates(): void {
+    const stop = this.stopLive;
+    this.stopLive = null;
+    this.set({ live: null });
+    if (stop) void Promise.resolve(stop()).catch(() => { /* the subscription ends with the session anyway */ });
+  }
+
+  // The same task can arrive from the app's own write and from realtime: keyed by id, never twice.
+  private applyLive(task: Task, created: boolean): void {
+    if (this.state.tasks.some((t) => t.id === task.id)) {
+      this.set({ tasks: this.state.tasks.map((t) => (t.id === task.id ? task : t)) });
+    } else if (created) {
+      this.set({ tasks: [task, ...this.state.tasks] });
+    }
+  }
+
+  private removeLive(id: number): void {
+    if (!this.state.tasks.some((t) => t.id === id)) return;
+    this.set({ tasks: this.state.tasks.filter((t) => t.id !== id) });
+  }
+
+  private async reloadForLive(): Promise<void> {
+    try {
+      await this.loadFirstPage();
+    } catch (error) {
+      await this.report(error);
     }
   }
 

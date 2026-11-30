@@ -18,6 +18,11 @@ const KEYS = [
   'MOZIA_PUBLIC_CLIENT_KEY',
   'MOZIA_PUBLIC_TASKS_COLLECTION_ID',
   'MOZIA_ANDROID_SERVER_URL',
+  // Optional, realtime (Beta): Core's public Reverb settings. The Reverb app KEY is public.
+  'MOZIA_PUBLIC_REVERB_KEY',
+  'MOZIA_PUBLIC_REVERB_HOST',
+  'MOZIA_PUBLIC_REVERB_PORT',
+  'MOZIA_PUBLIC_REVERB_SECURE',
 ];
 
 if (!existsSync(source)) {

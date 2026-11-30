@@ -7,6 +7,18 @@ export interface MoziaEnvironment {
   appKey: string;
   appId: number;
   tasksCollectionId: number;
+  /** Realtime addresses collections by name; provisioning names this one `tasks`. */
+  tasksCollectionName: string;
+  /** Core's public Reverb settings, or null when realtime (Beta) is not provisioned. */
+  reverb: ReverbConfig | null;
+}
+
+/** The PUBLIC Reverb connection values (the app key is public, like a Pusher key). */
+export interface ReverbConfig {
+  reverbKey: string;
+  reverbHost: string;
+  reverbPort: number;
+  reverbSecure: boolean;
 }
 
 export class ConfigurationError extends Error {}
@@ -69,5 +81,35 @@ export function parseEnvironment(
     appKey,
     appId: id('MOZIA_PUBLIC_APP_ID'),
     tasksCollectionId: id('MOZIA_PUBLIC_TASKS_COLLECTION_ID'),
+    tasksCollectionName: 'tasks',
+    reverb: parseReverb(values, android),
+  };
+}
+
+/**
+ * Realtime (Beta) is on only when provisioning wrote Core's public Reverb settings. All of the
+ * key, host and port are needed together; a partial set is a configuration error. On Android
+ * the emulator reaches the development machine at 10.0.2.2, so a loopback Reverb host is
+ * rewritten the same way the server URL is.
+ */
+function parseReverb(
+  values: Record<string, string | undefined>,
+  android: boolean,
+): ReverbConfig | null {
+  const key = (values.MOZIA_PUBLIC_REVERB_KEY ?? '').trim();
+  let host = (values.MOZIA_PUBLIC_REVERB_HOST ?? '').trim();
+  const port = (values.MOZIA_PUBLIC_REVERB_PORT ?? '').trim();
+  if (!key && !host && !port) return null; // realtime not provisioned
+  if (!key || !host || !port || !POSITIVE_INTEGER.test(port)) {
+    throw new ConfigurationError(
+      'Realtime needs MOZIA_PUBLIC_REVERB_KEY, _HOST and a numeric _PORT together, or none of them.',
+    );
+  }
+  if (android) host = host.replace(/^127\.0\.0\.1$/, '10.0.2.2').replace(/^localhost$/, '10.0.2.2');
+  return {
+    reverbKey: key,
+    reverbHost: host,
+    reverbPort: Number(port),
+    reverbSecure: (values.MOZIA_PUBLIC_REVERB_SECURE ?? '').trim() === 'true',
   };
 }
