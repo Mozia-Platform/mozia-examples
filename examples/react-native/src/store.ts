@@ -7,17 +7,31 @@ import type { TokenStore } from './session';
 
 export type Phase = 'restoring' | 'restoreFailed' | 'signedOut' | 'signedIn';
 
+/** The All/Active/Done view filter, applied in the app over the tasks or the search hits. */
+export type Filter = 'all' | 'active' | 'done';
+
 export interface TasksState {
   phase: Phase;
   email: string | null;
   tasks: Task[];
   /** Core's cursor for the next page, or null on the last one. */
   nextCursor: string | null;
+  filter: Filter;
+  /** null while showing the task list; an array while showing search hits. */
+  searchResults: Task[] | null;
   loadingTasks: boolean;
   busy: boolean;
   online: boolean;
   error: string | null;
   notice: string | null;
+}
+
+/** The rows a screen shows: the search hits or the task list, narrowed by the filter. */
+export function displayedTasks(state: TasksState): Task[] {
+  const base = state.searchResults !== null ? state.searchResults : state.tasks;
+  if (state.filter === 'active') return base.filter((t) => !t.done);
+  if (state.filter === 'done') return base.filter((t) => t.done);
+  return base;
 }
 
 type Client = ReturnType<Mozia['withSession']>;
@@ -29,6 +43,8 @@ const initialState: TasksState = {
   email: null,
   tasks: [],
   nextCursor: null,
+  filter: 'all',
+  searchResults: null,
   loadingTasks: false,
   busy: false,
   online: true,
@@ -151,7 +167,10 @@ export class TasksStore {
 
   private async signedIn(session: Client, email: string | null): Promise<void> {
     this.client = session;
-    this.set({ phase: 'signedIn', email, tasks: [], nextCursor: null, error: null, notice: null });
+    this.set({
+      phase: 'signedIn', email, tasks: [], nextCursor: null,
+      filter: 'all', searchResults: null, error: null, notice: null,
+    });
     try {
       await this.loadFirstPage();
     } catch (error) {
@@ -163,7 +182,8 @@ export class TasksStore {
     await this.tokens.clear();
     this.client = null;
     this.set({
-      phase: 'signedOut', email: null, tasks: [], nextCursor: null, loadingTasks: false, error: null, notice,
+      phase: 'signedOut', email: null, tasks: [], nextCursor: null,
+      filter: 'all', searchResults: null, loadingTasks: false, error: null, notice,
     });
   }
 
@@ -224,6 +244,34 @@ export class TasksStore {
     });
 
   dismissError = (): void => this.set({ error: null });
+
+  // ---- search & filter -------------------------------------------------------------------
+
+  /** Searches the caller's readable records with Core's `GET /search` (a Beta substring
+   *  match). An empty query clears the search and returns to the task list. */
+  search = (rawQuery: string): Promise<boolean> => {
+    const q = rawQuery.trim();
+    if (!q) {
+      this.clearSearch();
+      return Promise.resolve(true);
+    }
+    return this.operation(async () => {
+      const page = await this.signedInClient().records.search(
+        this.env.appId, { q, collectionId: this.env.tasksCollectionId, limit: PAGE_SIZE },
+      );
+      this.set({ searchResults: page.data.map(toTask) });
+    });
+  };
+
+  clearSearch = (): void => {
+    if (this.state.searchResults === null) return;
+    this.set({ searchResults: null });
+  };
+
+  setFilter = (filter: Filter): void => {
+    if (this.state.filter === filter) return;
+    this.set({ filter });
+  };
 
   private update(task: Task, changes: Partial<Task>, sent: Task): Promise<boolean> {
     return this.operation(async () => {

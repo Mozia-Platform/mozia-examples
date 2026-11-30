@@ -19,7 +19,7 @@ import {
 import { ConfigurationError, parseEnvironment, type MoziaEnvironment } from './config';
 import type { Task } from './records';
 import { keychainStore, type TokenStore } from './session';
-import { TasksStore, type TasksState } from './store';
+import { TasksStore, displayedTasks, type Filter, type TasksState } from './store';
 
 interface AppProps {
   /** The PUBLIC values from src/mozia.config.json. */
@@ -164,15 +164,24 @@ function SignInForm({ store, busy, theme }: { store: TasksStore; busy: boolean; 
 
 function TaskList({ store, state, theme }: { store: TasksStore; state: TasksState; theme: Theme }) {
   const [title, setTitle] = useState('');
+  const [query, setQuery] = useState('');
   const [renaming, setRenaming] = useState<Task | null>(null);
+  const searching = state.searchResults !== null;
+  const rows = displayedTasks(state);
   const done = state.tasks.filter((t) => t.done).length;
-  const summary = state.tasks.length === 0
-    ? (state.loadingTasks ? 'Loading tasks…' : 'No tasks yet. Add your first one above.')
-    : `${done} of ${state.tasks.length}${state.nextCursor ? '+' : ''} done`;
+  const filterNote = state.filter === 'all' ? '' : ` (${state.filter})`;
+  const summary = searching
+    ? (state.searchResults!.length === 0 ? 'No tasks match your search.'
+      : `${rows.length} search result${rows.length === 1 ? '' : 's'}${filterNote}`)
+    : state.tasks.length === 0
+      ? (state.loadingTasks ? 'Loading tasks…' : 'No tasks yet. Add your first one above.')
+      : `${done} of ${state.tasks.length}${state.nextCursor ? '+' : ''} done${state.filter === 'all' ? '' : `, showing ${state.filter}`}`;
 
   const add = async () => {
     if (await store.add(title)) setTitle('');
   };
+  const runSearch = () => { void store.search(query); };
+  const clearSearch = () => { setQuery(''); store.clearSearch(); };
 
   return (
     <View style={[styles.body, styles.flex]}>
@@ -184,10 +193,26 @@ function TaskList({ store, state, theme }: { store: TasksStore; state: TasksStat
         </View>
         <Action label="Add" onPress={add} disabled={state.busy} theme={theme} testID="add-task" />
       </View>
+      <View style={styles.row}>
+        <View style={styles.flex}>
+          <Field label="Search" value={query} onChangeText={setQuery} theme={theme} testID="search"
+            maxLength={200} onSubmitEditing={runSearch} returnKeyType="search" autoCapitalize="none" />
+        </View>
+        <Action label="Search" onPress={runSearch} disabled={state.busy} theme={theme} kind="secondary" testID="search-submit" />
+        {searching && (
+          <Action label="Clear" onPress={clearSearch} disabled={state.busy} theme={theme} kind="secondary" testID="search-clear" />
+        )}
+      </View>
+      <View style={styles.row} accessibilityRole="tablist">
+        {(['all', 'active', 'done'] as Filter[]).map((f) => (
+          <Action key={f} label={f[0].toUpperCase() + f.slice(1)} onPress={() => store.setFilter(f)}
+            theme={theme} kind={state.filter === f ? 'primary' : 'secondary'} testID={`filter-${f}`} />
+        ))}
+      </View>
       <Text testID="summary" style={{ color: theme.muted }} accessibilityLiveRegion="polite">{summary}</Text>
       <FlatList
         style={styles.flex}
-        data={state.tasks}
+        data={rows}
         keyExtractor={(task) => String(task.id)}
         renderItem={({ item: task }) => (
           <View style={[styles.task, { borderColor: theme.line }]} testID={`task-${task.id}`}>
@@ -205,7 +230,7 @@ function TaskList({ store, state, theme }: { store: TasksStore; state: TasksStat
               kind="danger" accessibilityLabel={`Delete ${task.title}`} />
           </View>
         )}
-        ListFooterComponent={state.nextCursor ? (
+        ListFooterComponent={!searching && state.nextCursor ? (
           <Action label="Load more" onPress={store.loadMore} disabled={state.busy} theme={theme}
             kind="secondary" testID="load-more" />
         ) : null}
