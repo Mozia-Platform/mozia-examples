@@ -196,7 +196,7 @@ private fun TasksList(viewModel: TasksViewModel, state: UiState) {
         when {
             state.loadingTasks && state.tasks.isEmpty() -> "Loading tasks…"
             state.tasks.isEmpty() -> "No tasks yet. Add your first one above."
-            else -> "$done of ${state.tasks.size} done"
+            else -> "$done of ${state.tasks.size}${if (state.nextCursor != null) "+" else ""} done"
         },
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.testTag("summary"),
@@ -221,6 +221,15 @@ private fun TasksList(viewModel: TasksViewModel, state: UiState) {
                 IconButton(onClick = { viewModel.delete(task) }, enabled = !state.busy, modifier = Modifier.testTag("delete-${task.title}")) {
                     Icon(Icons.Filled.Delete, contentDescription = "Delete ${task.title}")
                 }
+            }
+        }
+        if (state.nextCursor != null) {
+            item(key = "load-more") {
+                OutlinedButton(
+                    onClick = viewModel::loadMore,
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("load-more"),
+                ) { Text("Load more") }
             }
         }
     }

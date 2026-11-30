@@ -18,13 +18,24 @@ Mozia Core keeps each user's tasks private to them.
 | Example | SDK | Status |
 |---|---|---|
 | [`examples/javascript-web`](examples/javascript-web) | [`@mozia/js`](https://www.npmjs.com/package/@mozia/js) 0.3.0 | **Working.** Browser acceptance tests against Core v1.1.2 in CI |
-| [`examples/react-native`](examples/react-native) | [`@mozia/react-native`](https://www.npmjs.com/package/@mozia/react-native) 0.2.0 | Planned |
-| [`examples/flutter`](examples/flutter) | [`mozia_flutter`](https://pub.dev/packages/mozia_flutter) 1.0.0 | Planned |
-| [`examples/ios-swiftui`](examples/ios-swiftui) | `Mozia` Swift package 1.0.0 | Planned |
+| [`examples/react-native`](examples/react-native) | [`@mozia/react-native`](https://www.npmjs.com/package/@mozia/react-native) 0.2.0 | **Implemented, not yet qualified:** no CI build or device acceptance yet |
+| [`examples/flutter`](examples/flutter) | [`mozia_flutter`](https://pub.dev/packages/mozia_flutter) 1.0.0 | **Implemented, not yet qualified:** no CI build or device acceptance yet |
+| [`examples/ios-swiftui`](examples/ios-swiftui) | `Mozia` Swift package 1.0.0 | **Implemented, not yet qualified:** no macOS CI build or device acceptance yet |
 | [`examples/android-compose`](examples/android-compose) | [`io.github.mozia-platform:mozia-android:1.0.0`](https://central.sonatype.com/artifact/io.github.mozia-platform/mozia-android) | **Working.** Emulator acceptance (API 36) against Core v1.1.0; not yet re-run on v1.1.1 or v1.1.2 |
 
 An example is marked working only after it passes the contract against a real Core. SDK
 differences that matter to the examples are in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+
+## Mozia Chat (NOT YET SECURITY-QUALIFIED)
+
+A second app, on a trusted relay in [`backend/chat-relay`](backend/chat-relay/README.md): the
+relay writes, and the apps read through the official SDKs. **The Secure Chat gate is closed.**
+The apps say "Not yet security-qualified", and nothing here should carry private messages.
+
+| App | SDK | Status |
+|---|---|---|
+| [`examples/electron-chat`](examples/electron-chat) | `@mozia/js` 0.3.0 (main process) | Implemented, not yet qualified |
+| [`examples/react-native-chat`](examples/react-native-chat) | `@mozia/react-native` 0.2.0 | Implemented, not yet qualified |
 
 ## Layout
 

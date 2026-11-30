@@ -1,0 +1,290 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		CCB1313E891AFDBA3C4AC003 /* MoziaTasksApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97EF46C0DC16B09F05BB3A99 /* MoziaTasksApp.swift */; };
+		73B0A72097135D67A4555453 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDAE0DF33DF9FBCE6FDCDFAF /* ContentView.swift */; };
+		AAB5E9FBDD234ED9A7267FCA /* TasksModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5818B49F9676FD1D475ED6EA /* TasksModel.swift */; };
+		053DE92DF93D0C78C40B964A /* TaskItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10158676FB0D207EC6A17E2C /* TaskItem.swift */; };
+		57D0C25236BA2B4E9BC46A31 /* Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCCE089B41DB489F657A4E50 /* Config.swift */; };
+		3663231D1CFC8ED0A546659E /* Errors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B1A7282EC9802D59C619E43 /* Errors.swift */; };
+		343DF9D686CC0162A1306B23 /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F03E0008A97CD0A1ECE4B52 /* SessionStore.swift */; };
+		DEE0FB0E31A8483687F366A4 /* Mozia in Frameworks */ = {isa = PBXBuildFile; productRef = 510A8667A55E9D78B0C9914F /* Mozia */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1E49BB2259F512B95CBA7D45 /* MoziaTasks.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MoziaTasks.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		97EF46C0DC16B09F05BB3A99 /* MoziaTasksApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoziaTasksApp.swift; sourceTree = "<group>"; };
+		FDAE0DF33DF9FBCE6FDCDFAF /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		5818B49F9676FD1D475ED6EA /* TasksModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksModel.swift; sourceTree = "<group>"; };
+		10158676FB0D207EC6A17E2C /* TaskItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskItem.swift; sourceTree = "<group>"; };
+		CCCE089B41DB489F657A4E50 /* Config.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Config.swift; sourceTree = "<group>"; };
+		3B1A7282EC9802D59C619E43 /* Errors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Errors.swift; sourceTree = "<group>"; };
+		2F03E0008A97CD0A1ECE4B52 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
+		C177C6DDC863806CEF72C648 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		EC6453B042D83EF5FC44C69B /* Mozia.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Mozia.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		B3D51094B4C725328B587093 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DEE0FB0E31A8483687F366A4 /* Mozia in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		244873CCBF562B2220A50FAB = {
+			isa = PBXGroup;
+			children = (
+				7DDCE91D01825A90D8965996 /* MoziaTasks */,
+				16E017E116B30140F487C9DA /* Config */,
+				3721F217EFD06248A9198696 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7DDCE91D01825A90D8965996 /* MoziaTasks */ = {
+			isa = PBXGroup;
+			children = (
+				97EF46C0DC16B09F05BB3A99 /* MoziaTasksApp.swift */,
+				FDAE0DF33DF9FBCE6FDCDFAF /* ContentView.swift */,
+				5818B49F9676FD1D475ED6EA /* TasksModel.swift */,
+				10158676FB0D207EC6A17E2C /* TaskItem.swift */,
+				CCCE089B41DB489F657A4E50 /* Config.swift */,
+				3B1A7282EC9802D59C619E43 /* Errors.swift */,
+				2F03E0008A97CD0A1ECE4B52 /* SessionStore.swift */,
+				C177C6DDC863806CEF72C648 /* Info.plist */,
+			);
+			path = MoziaTasks;
+			sourceTree = "<group>";
+		};
+		16E017E116B30140F487C9DA /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				EC6453B042D83EF5FC44C69B /* Mozia.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		3721F217EFD06248A9198696 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1E49BB2259F512B95CBA7D45 /* MoziaTasks.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		CB2F3F7543F4AAE6363FC877 /* MoziaTasks */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 949CC4970FE8D3704246603D /* Build configuration list for PBXNativeTarget "MoziaTasks" */;
+			buildPhases = (
+				6B661C2CFB6C4EEA89F68B48 /* Sources */,
+				B3D51094B4C725328B587093 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MoziaTasks;
+			packageProductDependencies = (
+				510A8667A55E9D78B0C9914F /* Mozia */,
+			);
+			productName = MoziaTasks;
+			productReference = 1E49BB2259F512B95CBA7D45 /* MoziaTasks.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E7E4751E9A2B5CFE306DFD8C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastSwiftUpdateCheck = 1640;
+				LastUpgradeCheck = 1640;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = FE3FEC92652011546F78667C /* Build configuration list for PBXProject "MoziaTasks" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 244873CCBF562B2220A50FAB;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				CDBF6C5FBAD061B1EE220F86 /* XCRemoteSwiftPackageReference "mozia-ios" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 3721F217EFD06248A9198696 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				CB2F3F7543F4AAE6363FC877 /* MoziaTasks */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6B661C2CFB6C4EEA89F68B48 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CCB1313E891AFDBA3C4AC003 /* MoziaTasksApp.swift in Sources */,
+				73B0A72097135D67A4555453 /* ContentView.swift in Sources */,
+				AAB5E9FBDD234ED9A7267FCA /* TasksModel.swift in Sources */,
+				053DE92DF93D0C78C40B964A /* TaskItem.swift in Sources */,
+				57D0C25236BA2B4E9BC46A31 /* Config.swift in Sources */,
+				3663231D1CFC8ED0A546659E /* Errors.swift in Sources */,
+				343DF9D686CC0162A1306B23 /* SessionStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		88DAF43698B8B1274DA60CB4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		DFE993F58D6D6E6472A299C6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		57372414446BAFB137B3920A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = EC6453B042D83EF5FC44C69B /* Mozia.xcconfig */;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MoziaTasks/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.mozia.examples.tasks;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		1B52901C7A92CCCADCE83F15 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = EC6453B042D83EF5FC44C69B /* Mozia.xcconfig */;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MoziaTasks/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.mozia.examples.tasks;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		949CC4970FE8D3704246603D /* Build configuration list for PBXNativeTarget "MoziaTasks" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				57372414446BAFB137B3920A /* Debug */,
+				1B52901C7A92CCCADCE83F15 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		FE3FEC92652011546F78667C /* Build configuration list for PBXProject "MoziaTasks" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				88DAF43698B8B1274DA60CB4 /* Debug */,
+				DFE993F58D6D6E6472A299C6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		CDBF6C5FBAD061B1EE220F86 /* XCRemoteSwiftPackageReference "mozia-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Mozia-Platform/mozia-ios.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		510A8667A55E9D78B0C9914F /* Mozia */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CDBF6C5FBAD061B1EE220F86 /* XCRemoteSwiftPackageReference "mozia-ios" */;
+			productName = Mozia;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = E7E4751E9A2B5CFE306DFD8C /* Project object */;
+}

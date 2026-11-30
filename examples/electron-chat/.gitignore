@@ -1,0 +1,5 @@
+node_modules/
+build/
+dist/
+# Generated from the backend provisioning by `npm run config`: never committed.
+src/main/chat.config.json

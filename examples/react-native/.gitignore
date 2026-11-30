@@ -1,0 +1,10 @@
+node_modules/
+# Generated from the backend provisioning by `npm run config`: never committed.
+src/mozia.config.json
+# The native projects are generated from the official template (prepare-android.sh).
+/android/
+/ios/
+# Metro and Jest
+.metro-health-check*
+coverage/
+*.log

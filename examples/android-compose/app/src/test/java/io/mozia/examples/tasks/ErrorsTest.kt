@@ -23,6 +23,17 @@ class ErrorsTest {
         assertEquals("RATE_LIMIT (429): Too many.", describeError(MoziaError("Too many.", 429)))
     }
 
+    @Test fun rateLimitShowsTheWaitFromRetryAfter() {
+        val e = MoziaError("Too Many Attempts.", 429, MoziaError.RATE_LIMIT, retryAfter = 30L)
+        assertEquals("RATE_LIMIT (429): Too Many Attempts. Try again in 30 s.", describeError(e))
+    }
+
+    @Test fun notFoundIsRecognisedByStatusOrCode() {
+        assertTrue(isNotFound(MoziaError("x", 404)))
+        assertTrue(isNotFound(MoziaError("x", 0, MoziaError.NOT_FOUND)))
+        assertFalse(isNotFound(MoziaError("x", 403, MoziaError.FORBIDDEN)))
+    }
+
     @Test fun unauthenticatedIsRecognisedByStatusOrCode() {
         assertTrue(isUnauthenticated(MoziaError("x", 401)))
         assertTrue(isUnauthenticated(MoziaError("x", 400, MoziaError.UNAUTHENTICATED)))

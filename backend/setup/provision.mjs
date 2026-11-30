@@ -15,13 +15,14 @@
 //   7. `mozia logout`: the CLI token is revoked again.
 //
 // Output (git-ignored) in backend/.generated/:
-//   public.env      server URL, app id, PUBLIC client key, tasks collection id (safe for apps)
+//   public.env      server URL, app id, PUBLIC client key, tasks collection id (safe for apps),
+//                   plus the public Reverb settings when MOZIA_REVERB_* are set (realtime, Beta)
 //   server.env      the server key (secret; mode 0600; never give it to an app)
 //   demo-users.env  demo user emails and generated passwords (mode 0600)
 // and examples/javascript-web/.env.local, a copy of public.env.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -97,12 +98,16 @@ const lineAfter = (out, label) => {
 };
 const secret = () => `Mz-${randomBytes(12).toString('hex')}-Tasks!`;
 
+// `mode` applies only when a file is created, so it is set again on every write: a file left
+// with broader permissions by an earlier run is narrowed too.
 function writeEnv(name, values, mode) {
   const body = Object.entries(values).map(([k, v]) => `${k}=${v}`).join('\n') + '\n';
   writeFileSync(join(OUT, name), body, { mode });
+  chmodSync(join(OUT, name), mode);
 }
 
 mkdirSync(OUT, { recursive: true, mode: 0o700 });
+chmodSync(OUT, 0o700); // also when an older run created it with broader permissions
 
 // 1. Log in.
 const adminPassword = await readPassword();
@@ -142,11 +147,21 @@ try {
   mozia(['collections', 'permissions', '--app', String(appId), '--collection', String(collectionId),
     '--app-user', 'create,read,update,delete', '--yes']);
 
+  // Realtime (Beta) is optional: with MOZIA_REVERB_KEY, _HOST and _PORT set (CI sets them), the
+  // apps get Core's Reverb settings too. The Reverb app KEY is public, like a Pusher key; the
+  // Reverb secret never leaves Core.
+  const realtime = env.MOZIA_REVERB_KEY && env.MOZIA_REVERB_HOST && env.MOZIA_REVERB_PORT ? {
+    MOZIA_PUBLIC_REVERB_KEY: env.MOZIA_REVERB_KEY,
+    MOZIA_PUBLIC_REVERB_HOST: env.MOZIA_REVERB_HOST,
+    MOZIA_PUBLIC_REVERB_PORT: env.MOZIA_REVERB_PORT,
+    MOZIA_PUBLIC_REVERB_SECURE: env.MOZIA_REVERB_SECURE === 'true' ? 'true' : 'false',
+  } : {};
   writeEnv('public.env', {
     MOZIA_PUBLIC_SERVER_URL: serverURL,
     MOZIA_PUBLIC_APP_ID: appId,
     MOZIA_PUBLIC_CLIENT_KEY: clientKey,
     MOZIA_PUBLIC_TASKS_COLLECTION_ID: collectionId,
+    ...realtime,
   }, 0o644);
 
   // 6. Demo users and their sample tasks, through the SDK.

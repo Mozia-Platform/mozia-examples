@@ -40,9 +40,13 @@ flag() { # flag <name> <regex>
   echo ","
   flag chat              '^(backend/chat/|backend/package(-lock)?\.json$|scripts/ci/)'
   echo ","
+  flag chat_relay        '^(backend/chat-relay/|backend/templates/chat/|backend/package(-lock)?\.json$|scripts/ci/)'
+  echo ","
   flag electron          '^examples/electron-chat/'
   echo ","
   flag rn_android        '^examples/react-native/'
+  echo ","
+  flag rn_chat_android   '^examples/react-native-chat/'
   echo ","
   flag flutter_android   '^examples/flutter/'
   echo ","

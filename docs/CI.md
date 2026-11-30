@@ -26,8 +26,9 @@
 | `examples/android-compose/` | `android-tasks` → `approve-android-tasks-build` → `android-tasks-build` | after **approval** |
 | `examples/electron-chat/` | `electron` → approval → `electron-linux-build` | after **approval** |
 | `examples/react-native/` | `rn-android` → approval → `rn-android-build` | after **approval** |
+| `examples/react-native-chat/` | `rn-chat-android` → approval → `rn-chat-android-build` (the same job, `example: react-native-chat`) | after **approval** |
 | `examples/flutter/` | `flutter-android` → approval → `flutter-android-build` | after **approval** |
-| `backend/`, `examples/javascript-web/`, `backend/realtime/`, `backend/chat/` | `integration` → `approve-core-integration` → `core-integration` | after **approval** |
+| `backend/`, `examples/javascript-web/`, `backend/realtime/`, `backend/chat/`, `backend/chat-relay/`, `backend/templates/chat/` | `integration` → `approve-core-integration` → `core-integration` | after **approval** |
 | API trigger `full_matrix=true` | `full-matrix` → approval → web build → Core integration → Android build (serialized) | after **approval** |
 | API trigger `run_macos=true` | `macos` → `approve-macos` → `macos-builds` | after **approval**; never selected by a push |
 
@@ -61,6 +62,16 @@ It then runs only the selected suites:
   - **Pacing:** the suite keeps itself under Core's 120 requests per minute per app,
     because the budget is shared by all users (finding F5). It adds about 3–5 minutes to the
     job. Estimate: **about 30–50 credits** on top of the Tasks suites (not measured yet).
+
+- **The chat relay suites** (`backend/chat-relay/`) run when `backend/chat-relay/`,
+  `backend/templates/chat/`, `backend/package*.json` or `scripts/ci/` changed:
+  1. the relay's unit tests;
+  2. provisioning of the chat template's own app (`provision:chat-app`);
+  3. the relay started next to Core;
+  4. `contract.mjs` and the new `security.mjs`, written to `test-results/chat-relay-*/`.
+  
+  They leave `backend/chat/security.mjs` untouched, and the Secure Chat gate stays CLOSED.
+  Estimate: about 5–10 credits on top of the other suites (not measured).
 
 **Redis** isn't started: Core 1.1 with `REVERB_SCALING_ENABLED=false` and a database queue
 doesn't need it.
@@ -205,10 +216,22 @@ and Android entries are proven by runs; Flutter and Xcode are not yet.
 
 - **No GUI tests:** no emulator, simulator or device farm, so native GUI behaviour is
   verified manually on devices.
-- **Scaffolds:** React Native, Flutter and Electron jobs are scaffolds. They fail closed
-  until those examples exist, and their APK paths are tool defaults to confirm then.
-- **No iOS app files:** the macOS job yields no installable artifact (see above), and iOS
-  builds will need read access to `mozia-ios` while it's private.
+- **Electron:** `electron-linux-build` installs dependencies, runs the security lint
+  (`scripts/check-security.mjs`) and the unit tests, and builds an unsigned Linux `tar.gz` with
+  no configuration. It has not run yet.
+- **React Native:** `rn-android-build` runs Jest, writes the bundle configuration, takes
+  `android/` from the official 0.77.3 template (`examples/react-native/prepare-android.sh`) and
+  builds a debug APK with the JS bundle embedded, on JDK 17. It has not run yet; its APK path
+  is React Native's default, to confirm with the first build.
+- **Flutter:** `flutter-android-build` generates the Android project with `flutter create`
+  (`examples/flutter/prepare-android.sh`), applies the example's Android files, then analyses,
+  tests and builds a debug APK (`build-check` or `device`, like the Android Tasks APK). It has
+  not run yet; its APK path is Flutter's default, to confirm with the first build.
+- **No iOS app files:** the macOS job yields no installable artifact (see above).
+- **iOS needs `mozia-ios` read access:** `macos-builds` compiles `examples/ios-swiftui`
+  (hand-written Xcode project, Mozia 1.0.0 from the private `mozia-ios`). It first checks that
+  tag `1.0.0` is readable and fails closed otherwise. Granting that access is an owner action.
+  It has not run yet.
 
 ## Qualifying PR #1 (Android) under this CI
 

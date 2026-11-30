@@ -1,0 +1,10 @@
+// Mozia Tasks build settings: the four PUBLIC values the app reads from its Info.plist.
+// scripts/write-config.sh writes them to Mozia.local.xcconfig (git-ignored) from the backend
+// provisioning. Without that file they stay empty and the app opens on a screen that names
+// the missing value, so a CI compile check needs no configuration.
+MOZIA_PUBLIC_SERVER_URL =
+MOZIA_PUBLIC_APP_ID =
+MOZIA_PUBLIC_CLIENT_KEY =
+MOZIA_PUBLIC_TASKS_COLLECTION_ID =
+
+#include? "Mozia.local.xcconfig"

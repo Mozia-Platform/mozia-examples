@@ -15,6 +15,10 @@ export default defineConfig(({ mode }) => {
   if (missing.length) {
     throw new Error(`Missing ${missing.join(', ')}. Run the backend provisioning (see README) to create .env.local.`);
   }
+  // Realtime (Beta) is optional, but all-or-nothing.
+  if (env.MOZIA_PUBLIC_REVERB_KEY && !(env.MOZIA_PUBLIC_REVERB_HOST && env.MOZIA_PUBLIC_REVERB_PORT)) {
+    throw new Error('MOZIA_PUBLIC_REVERB_KEY needs MOZIA_PUBLIC_REVERB_HOST and MOZIA_PUBLIC_REVERB_PORT too.');
+  }
   if (!/^mz_(client|javascript)_/.test(env.MOZIA_PUBLIC_CLIENT_KEY)) {
     throw new Error('MOZIA_PUBLIC_CLIENT_KEY must be a PUBLIC client key (mz_client_… or mz_javascript_…), never a server key.');
   }

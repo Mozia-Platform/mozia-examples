@@ -216,3 +216,25 @@ network.
 
 Use a **dedicated** development Core for this, not the examples' disposable instance shared
 with automated tests, and never production.
+
+## Trusted relay (decided 2026-11-29; NOT YET SECURITY-QUALIFIED)
+
+The chat apps are built on a **trusted relay** in this repository
+([backend/chat-relay](../backend/chat-relay/README.md), template
+[backend/templates/chat](../backend/templates/chat/README.md)). The relay is the only writer of
+conversations and messages; clients read through the official SDKs.
+- **No dependency on Core changes:** no chat code in Core, and no use of the proposed
+  `inherit_from` / `expose_author`.
+- **What the relay closes:**
+  - client-written messages and injection (F3);
+  - forged senders (F2): the sender is relay-asserted from Core's `auth.me`;
+  - revocation and late joiners (F1), after a bounded ACL rewrite.
+- **What it doesn't reintroduce:** the app-user id oracle.
+- **What it adds:**
+  - a powerful relay credential;
+  - one rate-limit principal for all chat writes;
+  - non-atomic revocation.
+
+A new relay security suite (`backend/chat-relay/security.mjs`) qualifies it. The suite above
+(`backend/chat/security.mjs`) and its XFAIL expectations are unchanged. **The secure-chat release
+gate stays CLOSED**, and the apps say "Not yet security-qualified".
