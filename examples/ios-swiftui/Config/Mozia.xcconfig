@@ -7,4 +7,11 @@ MOZIA_PUBLIC_APP_ID =
 MOZIA_PUBLIC_CLIENT_KEY =
 MOZIA_PUBLIC_TASKS_COLLECTION_ID =
 
+// Optional, realtime (Beta): Core's public Reverb settings. Left empty, realtime stays off and
+// the app works unchanged. The Reverb app KEY is public, like a Pusher key.
+MOZIA_PUBLIC_REVERB_KEY =
+MOZIA_PUBLIC_REVERB_HOST =
+MOZIA_PUBLIC_REVERB_PORT =
+MOZIA_PUBLIC_REVERB_SECURE =
+
 #include? "Mozia.local.xcconfig"

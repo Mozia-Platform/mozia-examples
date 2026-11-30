@@ -164,6 +164,9 @@ private struct TaskListView: View {
                 if let email = model.email {
                     Text("Signed in as \(email)").font(.footnote).foregroundStyle(.secondary)
                 }
+                if let live = model.live {
+                    Text(live).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("live")
+                }
                 HStack {
                     TextField("New task", text: $newTitle)
                         .onSubmit(add)

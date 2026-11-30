@@ -24,5 +24,10 @@ esac
   echo "MOZIA_PUBLIC_APP_ID = $(value MOZIA_PUBLIC_APP_ID)"
   echo "MOZIA_PUBLIC_CLIENT_KEY = $key"
   echo "MOZIA_PUBLIC_TASKS_COLLECTION_ID = $(value MOZIA_PUBLIC_TASKS_COLLECTION_ID)"
+  # Optional, realtime (Beta): Core's public Reverb settings, empty when not provisioned.
+  echo "MOZIA_PUBLIC_REVERB_KEY = $(value MOZIA_PUBLIC_REVERB_KEY)"
+  echo "MOZIA_PUBLIC_REVERB_HOST = $(value MOZIA_PUBLIC_REVERB_HOST)"
+  echo "MOZIA_PUBLIC_REVERB_PORT = $(value MOZIA_PUBLIC_REVERB_PORT)"
+  echo "MOZIA_PUBLIC_REVERB_SECURE = $(value MOZIA_PUBLIC_REVERB_SECURE)"
 } > "$target"
 echo "write-config: wrote Config/Mozia.local.xcconfig"

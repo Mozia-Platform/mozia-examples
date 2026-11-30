@@ -29,6 +29,14 @@
 	<string>$(MOZIA_PUBLIC_CLIENT_KEY)</string>
 	<key>MOZIA_PUBLIC_TASKS_COLLECTION_ID</key>
 	<string>$(MOZIA_PUBLIC_TASKS_COLLECTION_ID)</string>
+	<key>MOZIA_PUBLIC_REVERB_KEY</key>
+	<string>$(MOZIA_PUBLIC_REVERB_KEY)</string>
+	<key>MOZIA_PUBLIC_REVERB_HOST</key>
+	<string>$(MOZIA_PUBLIC_REVERB_HOST)</string>
+	<key>MOZIA_PUBLIC_REVERB_PORT</key>
+	<string>$(MOZIA_PUBLIC_REVERB_PORT)</string>
+	<key>MOZIA_PUBLIC_REVERB_SECURE</key>
+	<string>$(MOZIA_PUBLIC_REVERB_SECURE)</string>
 	<!-- Plain HTTP only to local addresses (the simulator reaching Core on this Mac); a phone
 	     needs an https:// development backend. -->
 	<key>NSAppTransportSecurity</key>

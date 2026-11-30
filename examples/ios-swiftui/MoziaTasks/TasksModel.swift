@@ -31,6 +31,8 @@ final class TasksModel {
     private(set) var busy = false
     var error: String?
     private(set) var notice: String?
+    /// Realtime (Beta) status line, or nil when realtime is off or idle.
+    private(set) var live: String?
 
     /// The rows a screen shows: the search hits or the task list, narrowed by the filter.
     var displayedTasks: [TaskItem] {
@@ -46,6 +48,10 @@ final class TasksModel {
     @ObservationIgnored private let tokens: TokenStore
     @ObservationIgnored private let anonymous: Mozia
     @ObservationIgnored private var client: Mozia?
+    /// Ends the realtime subscription, when there is one.
+    @ObservationIgnored private var stopLive: (@Sendable () async throws -> Void)?
+    /// True once realtime has connected this session; a later connect is a reconnect.
+    @ObservationIgnored private var liveReadyBefore = false
 
     static let pageSize = 50
 
@@ -56,9 +62,13 @@ final class TasksModel {
         // fails as NETWORK_ERROR ("The request timed out.").
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 15
+        // The public Reverb settings (when provisioned) are used only by livequery; the
+        // signed-in client made with withSession inherits them.
+        let realtime = env.reverb.map { RealtimeOptions(key: $0.key, host: $0.host, port: $0.port, tls: $0.secure) }
         anonymous = Mozia(config: MoziaConfig(
             serverURL: env.serverURL,
             appKey: env.appKey,
+            realtime: realtime,
             session: URLSession(configuration: configuration)
         ))
     }
@@ -158,6 +168,7 @@ final class TasksModel {
         nextCursor = nil
         filter = .all
         searchResults = nil
+        live = nil
         error = nil
         notice = nil
         do {
@@ -165,9 +176,11 @@ final class TasksModel {
         } catch {
             report(error)
         }
+        await startLive()
     }
 
     private func signedOut(notice: String?) {
+        stopLiveUpdates() // while the session can still unsubscribe
         tokens.clear()
         client = nil
         phase = .signedOut
@@ -176,6 +189,7 @@ final class TasksModel {
         nextCursor = nil
         filter = .all
         searchResults = nil
+        live = nil
         loadingTasks = false
         error = nil
         self.notice = notice
@@ -299,6 +313,76 @@ final class TasksModel {
     func setFilter(_ next: Filter) {
         guard filter != next else { return }
         filter = next
+    }
+
+    // MARK: - Realtime (Beta)
+    // Optional: on only when provisioning wrote Core's public Reverb settings. Delivery is best
+    // effort with no replay, so after every reconnect (onReady again) the list is read from Core
+    // again. The package's transport reconnects a dropped socket on its own.
+
+    private func startLive() async {
+        guard env.reverb != nil, let current = client else { return }
+        liveReadyBefore = false
+        live = "Live updates (Beta): connecting…"
+        do {
+            let stop = try await current.livequerySubscribe(
+                appId: appId,
+                collection: env.tasksCollectionName,
+                callbacks: LiveQueryCallbacks(
+                    onEnter: { [weak self] record in Task { @MainActor in self?.applyLive(TaskItem(record: record), created: true) } },
+                    onUpdate: { [weak self] record in Task { @MainActor in self?.applyLive(TaskItem(record: record), created: false) } },
+                    onLeave: { [weak self] record in let id = record.id; Task { @MainActor in self?.removeLive(id) } },
+                    onError: { [weak self] error in Task { @MainActor in self?.liveFailed(error, owner: current) } },
+                    onReady: { [weak self] in Task { @MainActor in self?.liveReady() } }
+                )
+            )
+            if client !== current {
+                Task { try? await stop() } // signed out meanwhile
+                return
+            }
+            stopLive = stop
+        } catch {
+            live = "Live updates (Beta) unavailable: \(describeError(error))"
+        }
+    }
+
+    private func stopLiveUpdates() {
+        let stop = stopLive
+        stopLive = nil
+        liveReadyBefore = false
+        live = nil
+        if let stop { Task { try? await stop() } } // the subscription ends with the session anyway
+    }
+
+    private func liveReady() {
+        live = "Live updates (Beta): on"
+        if liveReadyBefore { Task { await reloadForLive() } } // missed events are not replayed
+        liveReadyBefore = true
+    }
+
+    private func liveFailed(_ error: MoziaError, owner: Mozia) {
+        if client === owner && isUnauthenticated(error) {
+            signedOut(notice: "Your session has ended. Please log in again.")
+            return
+        }
+        live = "Live updates (Beta) stopped: \(describeError(error)). Refresh to see changes."
+    }
+
+    // The same task can arrive from the app's own write and from realtime: keyed by id.
+    private func applyLive(_ task: TaskItem, created: Bool) {
+        if let index = tasks.firstIndex(where: { $0.id == task.id }) {
+            tasks[index] = task
+        } else if created {
+            tasks.insert(task, at: 0)
+        }
+    }
+
+    private func removeLive(_ id: Int) {
+        tasks.removeAll { $0.id == id }
+    }
+
+    private func reloadForLive() async {
+        do { try await loadFirstPage() } catch { report(error) }
     }
 
     // MARK: - Plumbing

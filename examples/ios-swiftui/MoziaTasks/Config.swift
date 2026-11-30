@@ -9,12 +9,20 @@ struct MoziaEnvironment: Equatable {
     let appKey: String
     let appId: Int
     let tasksCollectionId: Int
+    /// Realtime addresses collections by name; provisioning names this one `tasks`.
+    let tasksCollectionName: String
+    /// Core's public Reverb settings, or nil when realtime (Beta) is not provisioned.
+    let reverb: ReverbConfig?
 
     static let keys = [
         "MOZIA_PUBLIC_SERVER_URL",
         "MOZIA_PUBLIC_APP_ID",
         "MOZIA_PUBLIC_CLIENT_KEY",
         "MOZIA_PUBLIC_TASKS_COLLECTION_ID",
+        "MOZIA_PUBLIC_REVERB_KEY",
+        "MOZIA_PUBLIC_REVERB_HOST",
+        "MOZIA_PUBLIC_REVERB_PORT",
+        "MOZIA_PUBLIC_REVERB_SECURE",
     ]
 
     /// The values this build carries in its Info.plist.
@@ -68,9 +76,34 @@ struct MoziaEnvironment: Equatable {
             serverURL: serverURL,
             appKey: appKey,
             appId: try id("MOZIA_PUBLIC_APP_ID"),
-            tasksCollectionId: try id("MOZIA_PUBLIC_TASKS_COLLECTION_ID")
+            tasksCollectionId: try id("MOZIA_PUBLIC_TASKS_COLLECTION_ID"),
+            tasksCollectionName: "tasks",
+            reverb: try reverb(values)
         )
     }
+
+    /// Realtime (Beta) is on only when provisioning wrote Core's public Reverb settings. The
+    /// key, host and port are needed together; a partial set is a configuration error. The
+    /// simulator shares this Mac's network, so a loopback host needs no rewrite.
+    private static func reverb(_ values: [String: String]) throws -> ReverbConfig? {
+        func trimmed(_ name: String) -> String { (values[name] ?? "").trimmingCharacters(in: .whitespaces) }
+        let key = trimmed("MOZIA_PUBLIC_REVERB_KEY")
+        let host = trimmed("MOZIA_PUBLIC_REVERB_HOST")
+        let port = trimmed("MOZIA_PUBLIC_REVERB_PORT")
+        if key.isEmpty && host.isEmpty && port.isEmpty { return nil } // realtime not provisioned
+        guard !key.isEmpty, !host.isEmpty, !port.hasPrefix("+"), let portNumber = Int(port), portNumber > 0 else {
+            throw ConfigurationError(message: "Realtime needs MOZIA_PUBLIC_REVERB_KEY, _HOST and a numeric _PORT together, or none of them.")
+        }
+        return ReverbConfig(key: key, host: host, port: portNumber, secure: trimmed("MOZIA_PUBLIC_REVERB_SECURE") == "true")
+    }
+}
+
+/// The PUBLIC Reverb connection values (the app key is public, like a Pusher key).
+struct ReverbConfig: Equatable {
+    let key: String
+    let host: String
+    let port: Int
+    let secure: Bool
 }
 
 /// The build's configuration is missing or unsafe. The app shows `message` instead of starting.
