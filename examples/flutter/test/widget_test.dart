@@ -69,7 +69,8 @@ void main() {
     await tester.pumpWidget(MoziaTasksApp(controller: controller));
 
     expect(find.text('Signed in as alice@mozia-tasks.test'), findsOneWidget);
-    expect(find.text('1 of 2 done'), findsOneWidget);
+    // A next page exists (nextCursor is set), so the count is a lower bound: "2+".
+    expect(find.text('1 of 2+ done'), findsOneWidget);
     expect(find.text('Buy milk'), findsOneWidget);
     expect(find.byKey(const Key('load-more')), findsOneWidget);
 
