@@ -18,17 +18,35 @@ data class Task(val id: Long, val title: String, val done: Boolean)
 
 enum class Phase { Restoring, RestoreFailed, SignedOut, SignedIn }
 
+/** The All/Active/Done view filter, applied over the tasks or the search hits. */
+enum class Filter { All, Active, Done }
+
 data class UiState(
     val phase: Phase = Phase.Restoring,
     val email: String? = null,
     val tasks: List<Task> = emptyList(),
     /** Core's cursor for the next page, or null on the last one. */
     val nextCursor: String? = null,
+    /** The active view filter. */
+    val filter: Filter = Filter.All,
+    /** Null while showing the task list; a list while showing search hits. */
+    val searchResults: List<Task>? = null,
     val loadingTasks: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
-)
+) {
+    /** The rows a screen shows: the search hits or the task list, narrowed by the filter. */
+    val displayed: List<Task>
+        get() {
+            val base = searchResults ?: tasks
+            return when (filter) {
+                Filter.Active -> base.filterNot { it.done }
+                Filter.Done -> base.filter { it.done }
+                Filter.All -> base
+            }
+        }
+}
 
 /**
  * All Mozia calls go through the published Android SDK (io.github.mozia-platform:mozia-android).
@@ -175,6 +193,31 @@ class TasksViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }
+
+    // ---- search & filter -----------------------------------------------------------------
+
+    /** Searches the caller's readable records with Core's `GET /search` (a Beta substring
+     *  match). An empty query clears the search and returns to the task list. */
+    fun search(rawQuery: String) {
+        val q = rawQuery.trim()
+        if (q.isEmpty()) return clearSearch()
+        operation {
+            val page = signedInClient().records.search(
+                env.appId, q, limit = PAGE_SIZE, collectionId = env.tasksCollectionId,
+            )
+            _state.update { s -> s.copy(searchResults = page.data.map { it.toTask() }) }
+        }
+    }
+
+    fun clearSearch() {
+        if (_state.value.searchResults == null) return
+        _state.update { it.copy(searchResults = null) }
+    }
+
+    fun setFilter(filter: Filter) {
+        if (_state.value.filter == filter) return
+        _state.update { it.copy(filter = filter) }
+    }
 
     private fun update(task: Task, changes: Map<String, Any?>, sent: Task) = operation {
         val saved = signedInClient().records.patch(env.appId, env.tasksCollectionId, task.id, changes).data.toTask(sent)
