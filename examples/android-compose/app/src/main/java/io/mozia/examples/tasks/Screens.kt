@@ -184,6 +184,9 @@ private fun TasksList(viewModel: TasksViewModel, state: UiState) {
     var renaming by remember { mutableStateOf<Task?>(null) }
 
     Text(state.email ?: "", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("account"))
+    state.live?.let { live ->
+        Text(live, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("live"))
+    }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
         OutlinedTextField(title, { title = it }, label = { Text("New task") }, singleLine = true,
             modifier = Modifier.weight(1f).testTag("new-task"))

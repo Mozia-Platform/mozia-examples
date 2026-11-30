@@ -3,9 +3,14 @@ package io.mozia.examples.tasks
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.mozia.sdk.LiveQueryEvent
+import io.mozia.sdk.LiveQueryEventType
+import io.mozia.sdk.LiveQueryListener
+import io.mozia.sdk.LiveQuerySubscription
 import io.mozia.sdk.LoginParams
 import io.mozia.sdk.Mozia
 import io.mozia.sdk.MoziaConfig
+import io.mozia.sdk.MoziaError
 import io.mozia.sdk.QueryParams
 import io.mozia.sdk.SignupParams
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +40,8 @@ data class UiState(
     val busy: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    /** Realtime (Beta) status line, or null when realtime is off or idle. */
+    val live: String? = null,
 ) {
     /** The rows a screen shows: the search hits or the task list, narrowed by the filter. */
     val displayed: List<Task>
@@ -56,8 +63,13 @@ class TasksViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as MoziaTasksApp
     private val env = app.environment
     private val store = app.sessionStore
-    private val anonymous = Mozia(MoziaConfig(serverURL = env.serverURL, appKey = env.appKey))
+    // The public Reverb settings (when provisioned) are used only by livequery; the signed-in
+    // client made with withSession inherits them.
+    private val anonymous = Mozia(MoziaConfig(serverURL = env.serverURL, appKey = env.appKey, realtime = env.reverb))
     private var client: Mozia? = null
+
+    /** The realtime subscription, when there is one. */
+    private var liveSub: LiveQuerySubscription? = null
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -134,9 +146,11 @@ class TasksViewModel(application: Application) : AndroidViewModel(application) {
         client = session
         _state.update { UiState(phase = Phase.SignedIn, email = email) }
         loadTasks()
+        startLive()
     }
 
     private fun signedOut(notice: String?) {
+        stopLiveUpdates() // while the session can still unsubscribe
         store.clear()
         client = null
         _state.update { UiState(phase = Phase.SignedOut, notice = notice) }
@@ -217,6 +231,99 @@ class TasksViewModel(application: Application) : AndroidViewModel(application) {
     fun setFilter(filter: Filter) {
         if (_state.value.filter == filter) return
         _state.update { it.copy(filter = filter) }
+    }
+
+    // ---- realtime (Beta) -----------------------------------------------------------------
+    // Optional: on only when provisioning wrote Core's public Reverb settings. Callbacks run on
+    // a background thread; StateFlow updates are thread-safe. Delivery is best effort with no
+    // replay, so after every reconnect (onReady again) the list is read from Core again. The
+    // SDK reconnects a dropped socket on its own.
+
+    private fun startLive() {
+        val current = client
+        if (env.reverb == null || current == null) return
+        _state.update { it.copy(live = "Live updates (Beta): connecting…") }
+        var readyBefore = false
+        viewModelScope.launch {
+            try {
+                val sub = current.livequery.subscribe(
+                    env.appId,
+                    env.tasksCollectionName,
+                    listener = object : LiveQueryListener {
+                        override fun onReady() {
+                            _state.update { it.copy(live = "Live updates (Beta): on") }
+                            if (readyBefore) viewModelScope.launch { reloadForLive() } // missed events are not replayed
+                            readyBefore = true
+                        }
+
+                        override fun onEvent(event: LiveQueryEvent) = applyLiveEvent(event)
+
+                        override fun onError(error: MoziaError) {
+                            if (client === current && isUnauthenticated(error)) {
+                                viewModelScope.launch { signedOut("Your session has ended. Please log in again.") }
+                                return
+                            }
+                            _state.update {
+                                it.copy(live = "Live updates (Beta) stopped: ${describeError(error)}. Refresh to see changes.")
+                            }
+                        }
+                    },
+                )
+                if (client !== current) {
+                    sub.cancel() // signed out meanwhile
+                    return@launch
+                }
+                liveSub = sub
+            } catch (e: Exception) {
+                _state.update { it.copy(live = "Live updates (Beta) unavailable: ${describeError(e)}") }
+            }
+        }
+    }
+
+    private fun stopLiveUpdates() {
+        val sub = liveSub
+        liveSub = null
+        _state.update { it.copy(live = null) }
+        sub?.cancel() // the subscription ends with the session anyway
+    }
+
+    // The same task can arrive from the app's own write and from realtime: keyed by id.
+    private fun applyLiveEvent(event: LiveQueryEvent) {
+        val record = event.record
+        when (event.type) {
+            LiveQueryEventType.CREATED, LiveQueryEventType.UPDATED -> {
+                val task = Task(
+                    id = record.id,
+                    title = record.data?.get("title") as? String ?: "",
+                    done = record.data?.get("done") as? Boolean ?: false,
+                )
+                _state.update { s ->
+                    when {
+                        s.tasks.any { it.id == task.id } -> s.copy(tasks = s.tasks.map { if (it.id == task.id) task else it })
+                        event.type == LiveQueryEventType.CREATED -> s.copy(tasks = listOf(task) + s.tasks)
+                        else -> s // an update to a task that is not loaded
+                    }
+                }
+            }
+            LiveQueryEventType.DELETED, LiveQueryEventType.REMOVED -> {
+                _state.update { s -> s.copy(tasks = s.tasks.filterNot { it.id == record.id }) }
+            }
+        }
+    }
+
+    private suspend fun reloadForLive() {
+        try {
+            loadTasks()
+        } catch (e: Exception) {
+            if (client != null && isUnauthenticated(e)) signedOut("Your session has ended. Please log in again.")
+            _state.update { it.copy(error = describeError(e)) }
+        }
+    }
+
+    override fun onCleared() {
+        liveSub?.cancel()
+        liveSub = null
+        super.onCleared()
     }
 
     private fun update(task: Task, changes: Map<String, Any?>, sent: Task) = operation {
