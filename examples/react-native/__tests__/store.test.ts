@@ -3,7 +3,7 @@ import { TasksStore } from '../src/store';
 
 // Nothing here reaches a server: these paths stop before the first request. The journey
 // against a real Core is the manual acceptance in the README.
-const env = { serverURL: 'http://127.0.0.1:9', appKey: 'mz_client_test', appId: 1, tasksCollectionId: 1 };
+const env = { serverURL: 'http://127.0.0.1:9', appKey: 'mz_client_test', appId: 1, tasksCollectionId: 1, tasksCollectionName: 'tasks', reverb: null };
 
 function memoryTokens(token: string | null = null): TokenStore & { token: string | null } {
   return {

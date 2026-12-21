@@ -118,12 +118,17 @@ journey. Unit tests decode a real receipt with Gson, as the SDK does (`RecordsTe
 They are never written into the project.
 
 **Results:**
+- **Compile (2026-12-21):** `./gradlew :app:assembleDebug` **BUILD SUCCESSFUL** against the
+  published `mozia-android` **1.2.0** on Core v1.7.0 — a debug APK is produced. This is
+  compile-and-link evidence only.
 - **Unit tests:** 5/5 (Release 38B). `RecordsTest` and the Retry-After and 404 cases in
   `ErrorsTest` were added later and have **not run yet**; paging and 404 handling have no
   emulator test yet.
 - **Lint:** 0 errors.
-- **Emulator** (`connectedDebugAndroidTest`): **8/8**, on the Pixel 9 Pro XL AVD, Android 16
-  (API 36, x86_64), against Mozia Core v1.1.0 (not yet re-run against v1.1.1):
+- **Emulator** (`connectedDebugAndroidTest`): the instrumented run below is **device-dependent and
+  was NOT re-run** in this round (it needs a running AVD). It last ran **8/8** on the Pixel 9 Pro XL
+  AVD, Android 16 (API 36, x86_64), against Mozia Core v1.1.0; re-running it against v1.7.0 on a
+  device is owner-operated acceptance:
 
 | Test | What it proves |
 |---|---|

@@ -31,16 +31,23 @@ tracked separately below.
 SDK differences that matter to the examples are in
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
-## Mozia Chat (NOT YET SECURITY-QUALIFIED)
+## Mozia Secure Chat (Core 1.7.0 `access_policy`, no relay)
 
-A second app, on a trusted relay in [`backend/chat-relay`](backend/chat-relay/README.md): the
-relay writes, and the apps read through the official SDKs. **The Secure Chat gate is closed.**
-The apps say "Not yet security-qualified", and nothing here should carry private messages.
+Two chat apps that talk to Mozia Core **directly**. Core's generic parent-derived `access_policy`
+(ADR 0001) enforces chat membership, assigns each message's author, and derives its read access
+from the conversation — so the old trusted relay is no longer needed. The model is qualified by
+the 35-case suite ([`backend/chat/security.mjs`](backend/chat/README.md), PASS 35/0/0/0 against
+published Core v1.7.0). The provisioning keeps **no server key**. These are still examples on a
+local, disposable Core; don't put anything genuinely private in a demo.
+
+> The obsolete trusted relay ([`backend/chat-relay`](backend/chat-relay/README.md)) is kept as the
+> historical record of that architecture and the review that led to ADR 0001. It is **deprecated**
+> and no longer used by the apps.
 
 | App | SDK | Status |
 |---|---|---|
-| [`examples/electron-chat`](examples/electron-chat) | `@mozia/js` 0.4.0 (main process) | Build-qualified in CI; **not security-qualified** (Secure Chat gate closed) |
-| [`examples/react-native-chat`](examples/react-native-chat) | `@mozia/react-native` 0.3.0 | Build-qualified in CI; **not security-qualified** (Secure Chat gate closed) |
+| [`examples/electron-chat`](examples/electron-chat) | `@mozia/js` 0.9.0 (main process) | Secure on Core 1.7.0; unit + lint + renderer build + live contract qualified; packaging/GUI = manual |
+| [`examples/react-native-chat`](examples/react-native-chat) | `@mozia/react-native` 0.4.0 | Secure on Core 1.7.0; typecheck + unit + live contract qualified; APK/device run = manual |
 
 ## Layout
 

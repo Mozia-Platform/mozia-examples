@@ -39,7 +39,7 @@
 - **Approving runs the code of that commit, so review the diff first.**
 
 **`core-integration`** starts **one** real Mozia Core per pipeline:
-- Core **v1.1.2** (`e514efc`, the `core_sha` pipeline parameter in `.circleci/continue.yml`),
+- Core **v1.7.0** (`d50aa53`, the `core_sha` pipeline parameter in `.circleci/continue.yml`),
   checked out read-only;
 - **PostgreSQL 16** (service container), Core, **Reverb** and a **database queue worker**,
   all in one step, because CircleCI ends background processes when a step ends;
@@ -54,21 +54,27 @@ It then runs only the selected suites:
   `backend/package*.json` or `scripts/ci/` changed. It provisions its own apps
   (`npm run -s provision:chat`, a security test fixture), runs last, and writes
   `test-results/chat/` (`junit.xml`, `security-findings.json`, `security-findings.md`).
-  - **A green result means "the baseline reproduced as documented", not "chat is secure".**
-  - Known vulnerabilities appear as XFAIL, shown as skipped in JUnit with the finding id.
+  - On Core >= 1.7.0 it provisions the **secure** template (`chat-secure-1.7.0.fixture.json`,
+    `access_policy` on `messages`), so every case asserts the secure behaviour. Executed against
+    published Core v1.7.0 the result is **PASS 35 / 0 / 0 / 0** — **a green result means the secure
+    behaviour holds.** (With no policy set, the suite instead measures the v1.1.x baseline and the
+    findings appear as XFAIL; that is the historical mode.)
   - The job fails on any FAIL (unexpected result or harness error) or XPASS (a documented
-    vulnerability stopped reproducing, so its marker needs review).
-  - The secure-chat release gate stays CLOSED while any vulnerability reproduces.
+    vulnerability stopped reproducing on the baseline, so its marker needs review).
+  - The secure-chat **release gate** (a separate product sign-off) remains an owner decision.
   - **Pacing:** the suite keeps itself under Core's 120 requests per minute per app,
     because the budget is shared by all users (finding F5). It adds about 3–5 minutes to the
     job. Estimate: **about 30–50 credits** on top of the Tasks suites (not measured yet).
 
-- **The chat relay suites** (`backend/chat-relay/`) run when `backend/chat-relay/`,
-  `backend/templates/chat/`, `backend/package*.json` or `scripts/ci/` changed:
+- **The chat relay suites** (`backend/chat-relay/`) are **DEPRECATED.** The trusted relay is
+  superseded by Core 1.7.0's `access_policy`; the example chat apps no longer use it (see
+  [backend/chat-relay/README.md](../backend/chat-relay/README.md)). The suites are retained as the
+  historical record and still run when `backend/chat-relay/`, `backend/templates/chat/`,
+  `backend/package*.json` or `scripts/ci/` change:
   1. the relay's unit tests;
-  2. provisioning of the chat template's own app (`provision:chat-app`);
+  2. provisioning of the deprecated relay app (`provision:chat-relay`);
   3. the relay started next to Core;
-  4. `contract.mjs` and the new `security.mjs`, written to `test-results/chat-relay-*/`.
+  4. `contract.mjs` and `security.mjs`, written to `test-results/chat-relay-*/`.
   
   They leave `backend/chat/security.mjs` untouched, and the Secure Chat gate stays CLOSED.
   Estimate: about 5–10 credits on top of the other suites (not measured).

@@ -284,10 +284,10 @@ packages:
     dependency: "direct main"
     description:
       name: mozia_flutter
-      sha256: "592ccd336d8fc54a0c0dd41530ff3aced3070ab3d1fbca162a51a0906d03e20f"
+      sha256: c35aeedd33cdf6956be00c08999e845851ff51ab7d1bebd3d6c0c7dee4d754f4
       url: "https://pub.dev"
     source: hosted
-    version: "1.1.0"
+    version: "1.2.1"
   objective_c:
     dependency: transitive
     description:

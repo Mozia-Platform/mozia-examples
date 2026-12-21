@@ -26,11 +26,11 @@ parameters:
   integration: { type: boolean, default: false }
   integration_db_engine: { type: enum, enum: [pgsql, mysql84, mariadb1011, mariadb114], default: pgsql }
   integration_core_sha: { type: string, default: "" }
-  # The Mozia Core release every example is qualified against: tag v1.1.2 (commit e514efc, tree
-  # 49cbe32, on Core main). It is the RC3 commit itself.
-  # Qualifying run: Examples CircleCI workflow 41103b86-ba0f-4fba-80ec-c2be40ea47bd.
-  # The previous release, v1.1.1 (ce323e4), is in the history of this file.
-  core_sha: { type: string, default: e514efc88c9000e458b8ff2d2d5c72d3e52fa25e }
+  # The Mozia Core release every example is qualified against: tag v1.7.0 (commit d50aa53, on
+  # Core main). Qualified locally against this published release (secure chat 35/0/0/0; web 11/11;
+  # backend 3/3; migrated chat-app contract 14/14; android assembleDebug). Earlier releases
+  # (v1.1.1 ce323e4, v1.1.2 e514efc) are in the history of this file.
+  core_sha: { type: string, default: d50aa53d4804ecc727474badacab88c25beddf0d }
 
 executors:
   linux:

@@ -1,7 +1,15 @@
 # Secure chat on Core 1.7.0 — native, no relay
 
 Core 1.7.0 (ADR 0001) adds a **generic, opt-in, per-collection `access_policy`** that lets a chat be
-secure with just SDK + Core — the trusted-relay stopgap (`src/relay.ts`) is **obsolete**.
+secure with just SDK + Core — the trusted-relay stopgap is **obsolete** (kept, deprecated, in
+`backend/chat-relay`).
+
+> **The fix is the configured policy, not the Core version alone.** The findings below are closed
+> only when the `messages` collection is actually provisioned with the `access_policy` (template
+> `backend/templates/chat-secure`, `npm run provision:chat-app`). On a 1.7.0 Core whose `messages`
+> collection has no policy, a direct-write chat behaves like the v1.1.x baseline. Clients must also
+> hold up their end: membership lives in the conversation's `acl.read.app_users`, and messages are
+> created with **no** client read ACL and **no** client `sender_id`.
 
 ## What changes
 
@@ -28,7 +36,11 @@ Against this template the security harness (`security.mjs`) asserts the **target
 for every finding: the seven template-closable cases SEC-REVOKE-02/03/04/05, SEC-SENDER-01/02 and the
 SEC-INJECT reader/ACL case are enforced by the parent-derived policy (ADR §11.2), and the nine
 F4/F5/F6/N1 findings are enforced by the shipping Core version, so on the Core >= 1.7.0 candidate all
-sixteen findings pass as secure. The secure-run inventory is **33 secure / 0 vulnerable / 2 hypotheses**
-and the end-to-end result against the candidate is **PASS 35, FAIL 0, XFAIL 0, XPASS 0** (zero XPASS).
-Running the full harness end-to-end needs a local Core 1.7.0 candidate + the chat stack and is the
-publication step — the Secure Chat gate stays **CLOSED** until that acceptance is explicitly approved.
+sixteen findings pass as secure. The secure-run inventory is **33 secure / 0 vulnerable / 2 hypotheses**.
+
+**Executed end-to-end** against published Core **v1.7.0** (`d50aa53`, PostgreSQL 16.13, Reverb, a
+database queue worker): **PASS 35, FAIL 0, XFAIL 0, XPASS 0, INCONCLUSIVE 0**. The migrated example
+apps' direct-to-Core contract (create, send, server-assigned author, isolation, injection /
+forged-sender / client-ACL refusal, immediate revocation) was also exercised against the same live
+Core and passed. The Secure Chat **release gate** (a separate product sign-off) remains an owner
+decision; this file records that the model and the apps' use of it are qualified at runtime.
