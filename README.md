@@ -1,7 +1,7 @@
 # Mozia examples
 
 **Mozia Tasks**, one small app built with every official Mozia SDK, each one running against a
-real, local [Mozia Core](https://github.com/Mozia-Platform/mozia-core) v1.2.0. There is no
+real, local [Mozia Core](https://github.com/Mozia-Platform/mozia-core) v1.7.1. There is no
 mocked backend and there are no hard-coded keys. The app key comes from your own local
 provisioning, and every user signs in for real.
 
@@ -15,18 +15,18 @@ Mozia Core keeps each user's tasks private to them.
 
 ## Status
 
-Each example is pinned to the published SDK set that ships with Core 1.2.0. **Build-qualified**
+Each example is pinned to the published SDK set that ships with Core 1.7.1. **Build-qualified**
 means the project compiles and its unit/widget tests pass in CI against the published SDK;
 **runtime acceptance** (the contract run against a live Core, on a device or emulator) is
 tracked separately below.
 
 | Example | SDK | Status |
 |---|---|---|
-| [`examples/javascript-web`](examples/javascript-web) | [`@mozia/js`](https://www.npmjs.com/package/@mozia/js) 0.4.0 | **Build-qualified in CI** (`npm ci` and production build). Browser acceptance last run against Core v1.1.2 |
-| [`examples/react-native`](examples/react-native) | [`@mozia/react-native`](https://www.npmjs.com/package/@mozia/react-native) 0.3.0 | **Build-qualified in CI** (Jest and a release Android debug APK). iOS build and device acceptance not run |
-| [`examples/flutter`](examples/flutter) | [`mozia_flutter`](https://pub.dev/packages/mozia_flutter) 1.1.0 | **Build-qualified in CI** (`flutter analyze`, widget tests and a debug APK) |
-| [`examples/ios-swiftui`](examples/ios-swiftui) | `Mozia` Swift package 1.1.0 | **Implemented.** macOS CI build and device acceptance not yet run; the SwiftPM `1.1.0` tag resolves |
-| [`examples/android-compose`](examples/android-compose) | [`io.github.mozia-platform:mozia-android:1.1.0`](https://central.sonatype.com/artifact/io.github.mozia-platform/mozia-android) | **Build-qualified in CI** (`assembleDebug`, unit tests and lint) against the published Maven Central SDK. Earlier emulator acceptance (API 36) against Core v1.1.0 |
+| [`examples/javascript-web`](examples/javascript-web) | [`@mozia/js`](https://www.npmjs.com/package/@mozia/js) 0.9.0 | **Build-qualified in CI** (`npm ci` and production build). Browser acceptance run against Core v1.7.1 (runtime 11/11) |
+| [`examples/react-native`](examples/react-native) | [`@mozia/react-native`](https://www.npmjs.com/package/@mozia/react-native) 0.4.0 | **Build-qualified in CI** (Jest and a release Android debug APK). iOS build and device acceptance not run |
+| [`examples/flutter`](examples/flutter) | [`mozia_flutter`](https://pub.dev/packages/mozia_flutter) 1.2.1 | **Build-qualified in CI** (`flutter analyze`, widget tests and a debug APK) |
+| [`examples/ios-swiftui`](examples/ios-swiftui) | `Mozia` Swift package 1.2.0 | **Implemented.** macOS CI build and device acceptance not yet run; the SwiftPM `1.2.0` tag resolves |
+| [`examples/android-compose`](examples/android-compose) | [`io.github.mozia-platform:mozia-android:1.2.0`](https://central.sonatype.com/artifact/io.github.mozia-platform/mozia-android) | **Build-qualified in CI** (`assembleDebug`, unit tests and lint) against the published Maven Central SDK. assembleDebug against Core v1.7.1; emulator acceptance device-dependent |
 
 SDK differences that matter to the examples are in
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
@@ -62,7 +62,7 @@ docs/           the example contract and SDK compatibility notes
 
 ## Quick start (JavaScript)
 
-1. **Start Mozia Core v1.2.0 locally.** Follow [backend/README.md](backend/README.md):
+1. **Start Mozia Core v1.7.1 locally.** Follow [backend/README.md](backend/README.md):
    PostgreSQL 16, then one administrator account.
 2. **Provision the Tasks backend:**
    ```bash
