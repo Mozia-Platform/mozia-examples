@@ -1,7 +1,7 @@
 # Mozia Tasks: Android (Jetpack Compose)
 
 A Kotlin and Jetpack Compose app built on the published Mozia Android SDK,
-**`io.github.mozia-platform:mozia-android:1.1.0`** from Maven Central. Every Mozia call goes
+**`io.github.mozia-platform:mozia-android:1.2.0`** from Maven Central. Every Mozia call goes
 through the SDK.
 
 ## Prerequisites

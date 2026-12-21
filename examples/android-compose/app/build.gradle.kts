@@ -122,7 +122,7 @@ android {
 
 dependencies {
     // The published Mozia Android SDK, from Maven Central.
-    implementation("io.github.mozia-platform:mozia-android:1.1.0")
+    implementation("io.github.mozia-platform:mozia-android:1.2.0")
 
     implementation(platform("androidx.compose:compose-bom:2023.10.01"))
     implementation("androidx.compose.ui:ui")

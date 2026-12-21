@@ -1,4 +1,4 @@
-// Provisions the shared Mozia Tasks backend on a LOCAL Mozia Core v1.1.0.
+// Provisions the shared Mozia Tasks backend on a LOCAL Mozia Core v1.7.0.
 //
 //   cd backend && npm ci && npm run provision
 //

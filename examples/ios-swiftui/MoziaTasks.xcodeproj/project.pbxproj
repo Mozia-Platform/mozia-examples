@@ -273,7 +273,7 @@
 			repositoryURL = "https://github.com/Mozia-Platform/mozia-ios.git";
 			requirement = {
 				kind = exactVersion;
-				version = 1.1.0;
+				version = 1.2.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

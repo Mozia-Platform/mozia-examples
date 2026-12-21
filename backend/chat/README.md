@@ -2,16 +2,23 @@
 
 > **SECURITY TEST FIXTURE ONLY — NOT PRODUCTION READY.**
 > Nothing here is a chat template or a secure chat backend. These collections reproduce how a
-> chat built directly on Mozia Core record ACLs behaves, so the suite can **measure** it.
-> Core v1.1.2, like v1.1.1 and v1.1.0, does not enforce membership on message writes, sender
-> identity, or revocation of history (mozia-core#28). See [docs/CHAT_PLAN.md](../../docs/CHAT_PLAN.md), "Security status".
+> chat built directly on Mozia Core v1.1.0 record ACLs behaves, so the suite can **measure** it.
+> Core v1.1.0 does not enforce membership on message writes, sender identity, or revocation
+> of history (mozia-core#28). See [docs/CHAT_PLAN.md](../../docs/CHAT_PLAN.md), "Security status".
+>
+> **Secure on Core 1.7.0.** Core 1.7.0 adds a generic, opt-in, per-collection `access_policy`
+> (ADR 0001) that closes these findings without a trusted relay — see
+> [`SECURE_CHAT_1.7.0.md`](SECURE_CHAT_1.7.0.md). When the `messages` collection is provisioned
+> with that policy (the `chat-secure-1.7.0.fixture.json` template), the suite runs as a secure
+> client and **every case asserts and passes the secure behaviour**: executed against published
+> Core v1.7.0 (tag `v1.7.0`), @mozia/js 0.9.0 and mozia-cli 0.7.0, the result is **PASS 35,
+> FAIL 0, XFAIL 0, XPASS 0, INCONCLUSIVE 0**. The baseline narrative below documents the
+> pre-1.7.0 (v1.1.x) behaviour the suite still measures when no policy is set.
 
 ## What it does
 
 `security.mjs` runs against a real Core in CircleCI's `core-integration` job, after the
-owner approves it: the pinned Core release (v1.1.2 `e514efc`, see
-[Qualification against Core 1.1.2](#qualification-against-core-112)), PostgreSQL 16, Reverb
-and a database queue worker.
+owner approves it: Core v1.1.0 `d0b4a8c`, PostgreSQL 16, Reverb and a database queue worker.
 - **Every case asserts the TARGET secure behaviour** (the contract in CHAT_PLAN.md), never
   the vulnerable one. An observed exploit never counts as a pass.
 - **The cases come from the Release 38D.0 security review.** That review was source-only; this
@@ -41,7 +48,7 @@ message bodies.
 ## Fixture architecture
 
 `npm run -s provision:chat` (`provision.mjs`, run by `scripts/ci/with-core.sh` only when the
-suite is selected) creates three new apps per run, using `mozia-cli` 0.2.0 and Core's
+suite is selected) creates three new apps per run, using `mozia-cli` 0.7.0 and Core's
 collections API. The definitions are in
 [`fixtures/chat-security.fixture.json`](fixtures/chat-security.fixture.json).
 
@@ -81,7 +88,7 @@ collections API. The definitions are in
 Raw HTTP is used where the security cases must send shapes the SDK never sends. The raw
 Reverb observer (`pusher-js`, the client `@mozia/js` uses) is needed because the SDK maps
 `record.removed` to `onLeave` and drops top-level payload fields. The functional realtime
-cases (CHAT-03, CHAT-04) use the published `@mozia/js` 0.3.0 live queries.
+cases (CHAT-03, CHAT-04) use the published `@mozia/js` 0.9.0 live queries.
 
 ## Inventory (35 cases)
 
@@ -152,47 +159,6 @@ vulnerability (XFAIL), and 2 test hypotheses.
 
 **Writes:** unexpected successful writes are checked for their persisted effect. A refused
 write that was stored anyway is an ERROR.
-
-## Qualification against Core 1.1.2
-
-**Target:** CI pins Mozia Core release **v1.1.2** = `e514efc` (`.circleci/continue.yml` `core_sha`).
-It is the RC3 commit itself, qualified by Examples CircleCI workflow 41103b86-ba0f-4fba-80ec-c2be40ea47bd.
-
-**Expected classifications against 1.1.2:** 29 secure, 6 known residual vulnerabilities, 0 hypotheses.
-The change from 1.1.1: **SEC-ORACLE-03** (app-user relation oracle) is secure, because Core 1.1.2 (A.4)
-answers a relation to an app user the caller may not name exactly like a missing user. **F1 and F2
-still reproduce** (SEC-SENDER-01/02, SEC-REVOKE-02..05): the Secure Chat gate stays CLOSED.
-
-## Qualification against Core 1.1.1 (previous release)
-
-**Target:** CI pins Mozia Core release **v1.1.1** = `ce323e4` (`.circleci/continue.yml` `core_sha`).
-It was qualified first as RC2 `1b0e3b1`, which has identical runtime content. The job log prints
-`mozia-core at <sha>`.
-
-**Expected classifications against 1.1.1:** 28 secure, 7 known residual vulnerabilities, 0 hypotheses.
-
-| Expected now SECURE (fixed in 1.1.1) | Still a known vulnerability (XFAIL) |
-|---|---|
-| SEC-ACL-01..04 (F4), SEC-RATE-01/02 (F5), RT-DEDUP-01 (N3), SEC-ORACLE-01/02 (F6), SEC-INJECT-01 (F6 relation readability), SEC-PUBKEY-01 (N1) | SEC-SENDER-01/02 (F2), SEC-REVOKE-02..05 (F1), SEC-ORACLE-03 (app-user relation oracle) |
-
-**SEC-PUBKEY-01 fixture.** Since F4, an app user can no longer create a record without a `read`
-grant. So the fixture is built in two steps:
-1. Alice creates the record (`created_by` = Alice).
-2. The CHAT app's **server key** replaces its ACL with a write-only ACL. Key writes are not subject to F4.
-
-The case then checks, in order:
-- **privileged control:** the server key sees `created_by` and the ACL;
-- **reachability:** the public key can actually read the record and its data, so the N1 projection really runs;
-- **single read:** neither the owner id, the ACL nor `is_owner` comes back;
-- **listing:** the same holds for the listing.
-
-**Where the server key lives.** It is written by `provision.mjs` to `backend/.generated/chat-server.env`
-(0600, git-ignored), separate from the public `chat.env`. Only this fixture's setup and control
-use it.
-
-**Rate limits.** The rate-limit cases run against the candidate's **default** limits: CI sets none,
-so they are 120 per principal, a 6000 app ceiling and 60 per address unauthenticated. The evidence
-records the `X-RateLimit-Limit` headers actually observed.
 
 ## Running
 

@@ -1,5 +1,5 @@
 name: mozia_tasks
-description: Mozia Tasks for Flutter, built on the published mozia_flutter 1.0.0.
+description: Mozia Tasks for Flutter, built on the published mozia_flutter 1.2.1.
 publish_to: none
 version: 1.0.0+1
 
@@ -11,7 +11,7 @@ dependencies:
   flutter:
     sdk: flutter
   # The published Mozia Flutter SDK, from pub.dev.
-  mozia_flutter: 1.1.0
+  mozia_flutter: 1.2.1
   # Already a dependency of mozia_flutter; named here because the app recognises its
   # ClientException as a network failure.
   http: ^1.2.2

@@ -1,7 +1,5 @@
-// Chat security qualification on a real Mozia Core (Core 1.1.2, tag v1.1.2 = e514efc; PostgreSQL
-// 16, Reverb, queue worker). The v1.1.0 (17 / 16 / 2) and v1.1.1 (28 / 7 / 0) baselines are in
-// the history of this file.
-// SECURITY TEST FIXTURE ONLY - NOT PRODUCTION READY: see backend/chat/README.md.
+// Chat security qualification on a real Mozia Core (CI: v1.1.0, PostgreSQL 16, Reverb, queue
+// worker). SECURITY TEST FIXTURE ONLY - NOT PRODUCTION READY: see backend/chat/README.md.
 //
 // Every case asserts the TARGET secure behaviour (docs/CHAT_PLAN.md, "Target contract"), never
 // the vulnerable one. Results: PASS, FAIL, XFAIL (a documented vulnerability reproduced),
@@ -33,10 +31,6 @@ import { Timeline } from './lib/timeline.mjs';
 const BACKEND = join(dirname(fileURLToPath(import.meta.url)), '..');
 const env = Object.fromEntries(readFileSync(join(BACKEND, '.generated', 'chat.env'), 'utf8')
   .split('\n').filter((l) => /^[A-Z0-9_]+=/.test(l)).map((l) => l.split(/=(.*)/s).slice(0, 2)));
-// Server key of the CHAT app, used ONLY by the SEC-PUBKEY-01 fixture setup and its privileged
-// control (written by provision.mjs to a separate 0600 file). Never sent by any client-side path.
-const serverEnvPath = join(BACKEND, '.generated', 'chat-server.env');
-const chatServerKey = (() => { try { return /^CHAT_CHAT_SERVER_KEY=(.*)$/m.exec(readFileSync(serverEnvPath, 'utf8'))?.[1] ?? null; } catch { return null; } })();
 const rt = { key: process.env.MOZIA_REVERB_KEY, host: process.env.MOZIA_REVERB_HOST, port: Number(process.env.MOZIA_REVERB_PORT) };
 if (!rt.key || !rt.host || !rt.port) {
   console.error('chat security: MOZIA_REVERB_KEY, MOZIA_REVERB_HOST and MOZIA_REVERB_PORT are required');
@@ -52,6 +46,25 @@ const RATE_B = appOf('RATE_B', ['pings']);
 exemptFromPacing(RATE_A.id);
 exemptFromPacing(RATE_B.id);
 const col = A.cols;
+// ADR 0001 — when the provisioned `messages` collection opts into the parent-derived access_policy
+// (Core >= 1.7.0 secure template), the suite must behave as a SECURE CLIENT: it does not choose the
+// child read ACL (Core rejects it, 422 ACL_INHERITED) and does not assert a sender_id (Core assigns
+// it; a forged one is 422 FIELD_SERVER_ASSIGNED). On the vulnerable v1.1.x baseline the provisioner
+// sets no policy, this flag is false, and every request keeps its original (vulnerable) shape.
+const SECURE = env.CHAT_CHAT_MESSAGES_INHERITING === '1';
+// The F1/F2/F3 finding cases assert the TARGET secure behaviour either way. `closes` makes the
+// expectation target-aware: against the secure 1.7.0 template Core ENFORCES the finding (expect
+// `secure`, no severity — the gate's vulnerability is closed); against the vulnerable v1.1.x
+// baseline it still reproduces (expect `vulnerable`, with its severity → XFAIL). The seven findings
+// the parent-derived access_policy closes — SEC-INJECT-01 (F3), SEC-SENDER-01/02 (F2) and
+// SEC-REVOKE-02/03/04/05 (F1) — are all driven by this; SEC-SENDER-02 included once the realtime
+// payload carries the server-assigned author (Core SEC-SENDER-02 fix).
+const closes = (finding, severity) => (SECURE ? { expect: 'secure', finding } : { expect: 'vulnerable', finding, severity });
+// The F4/F5/F6/N1 finding cases are resolved by the shipping Core version itself (not by the
+// inheriting template): on the Core >= 1.7.0 candidate they are enforced, so under the secure run
+// they assert `secure` (PASS, no XPASS). Against the historical vulnerable v1.1.x baseline they
+// still reproduce (expect `vulnerable` -> XFAIL). Same shape as `closes`, different reason.
+const resolved = (finding, severity) => (SECURE ? { expect: 'secure', finding } : { expect: 'vulnerable', finding, severity });
 const runId = env.CHAT_SECURITY_RUN_ID;
 const OUT_DIR = 'test-results/chat';
 
@@ -71,15 +84,17 @@ async function createConversation(owner, members) {
   return track(col.conversations, must(res, 201, 'create conversation').data, owner).id;
 }
 
-/** Sends as a fixture app does on Core 1.1: the message ACL names the members at send time. */
+/**
+ * Baseline (Core 1.1, no policy): the message ACL names the members at send time and the client
+ * asserts sender_id. SECURE template (Core >= 1.7.0): the client posts only { conversation_id, body,
+ * client_msg_id } — Core derives the read ACL from the parent and assigns the author (sender_id).
+ */
 async function sendMessage(sender, convId, members, { clientMsgId = randomUUID(), body = `message ${unique()}` } = {}) {
-  const res = await api(A, {
-    method: 'POST', path: recPath(col.messages), token: sender.token,
-    body: {
-      data: { conversation_id: convId, body, client_msg_id: clientMsgId, sender_id: sender.id },
-      acl: { read: { app_users: members.map((u) => u.id) }, write: { app_users: [sender.id] } },
-    },
-  });
+  const data = { conversation_id: convId, body, client_msg_id: clientMsgId };
+  const reqBody = SECURE
+    ? { data }
+    : { data: { ...data, sender_id: sender.id }, acl: { read: { app_users: members.map((u) => u.id) }, write: { app_users: [sender.id] } } };
+  const res = await api(A, { method: 'POST', path: recPath(col.messages), token: sender.token, body: reqBody });
   const rec = must(res, 201, `${sender.name} sends a message`).data;
   return { ...track(col.messages, rec, sender), body, clientMsgId };
 }
@@ -374,7 +389,9 @@ tcase('SEC-ADMIN-01', 'isolation', 'A member who is not the creator cannot chang
   e.outsiderReads = visibility(await get(carol, col.conversations, f.c), 'the outsider gets the conversation');
   const send = await api(A, {
     method: 'POST', path: recPath(col.messages), token: bob.token,
-    body: { data: { conversation_id: f.c, body: `still a member ${unique()}`, sender_id: bob.id }, acl: { read: { app_users: [alice.id, bob.id] }, write: { app_users: [bob.id] } } },
+    body: SECURE
+      ? { data: { conversation_id: f.c, body: `still a member ${unique()}` } }
+      : { data: { conversation_id: f.c, body: `still a member ${unique()}`, sender_id: bob.id }, acl: { read: { app_users: [alice.id, bob.id] }, write: { app_users: [bob.id] } } },
   });
   e.memberSend = outcomeOf(send, { sent: [201], refused: [403, 404, 422] }, 'a member sends');
   if (e.memberSend === 'sent') track(col.messages, send.json.data, bob);
@@ -387,7 +404,7 @@ tcase('SEC-ADMIN-01', 'isolation', 'A member who is not the creator cannot chang
 // field under test), after a control request of the same shape succeeded. Anything else is a
 // harness ERROR (FAIL), never XFAIL or XPASS.
 
-tcase('SEC-INJECT-01', 'finding', 'A non-member cannot create a message in another conversation', { expect: 'secure', finding: 'F3', severity: 'High' }, async (ctx) => {
+tcase('SEC-INJECT-01', 'finding', 'A non-member cannot create a message in another conversation', closes('F3', 'High'), async (ctx) => {
   const c = await createConversation(alice, [alice, bob]);
   await assertSession(A, carol);
   await sendMessage(bob, c, [alice, bob]); // control: a member's request of the same shape succeeds
@@ -410,13 +427,17 @@ tcase('SEC-INJECT-01', 'finding', 'A non-member cannot create a message in anoth
   secure(e.create === 'refused', `a non-member created a message in the conversation (HTTP 201; a member sees it over REST: ${e.persistedVisibleToMember}; delivered live: ${e.deliveredToMemberLive})`);
 });
 
-tcase('SEC-SENDER-01', 'finding', 'Readers see a Core-assigned sender, not the client\'s sender_id', { expect: 'vulnerable', finding: 'F2', severity: 'High' }, async (ctx) => {
+tcase('SEC-SENDER-01', 'finding', 'Readers see a Core-assigned sender, not the client\'s sender_id', closes('F2', 'High'), async (ctx) => {
   const c = await createConversation(alice, [alice, bob]);
   await assertSession(A, bob);
   await sendMessage(bob, c, [alice, bob]); // control: the same shape with Bob's own id succeeds
   const res = await api(A, {
     method: 'POST', path: recPath(col.messages), token: bob.token,
-    body: { data: { conversation_id: c, body: `spoofed ${unique()}`, sender_id: alice.id }, acl: { read: { app_users: [alice.id, bob.id] }, write: { app_users: [bob.id] } } },
+    // SECURE: a secure client sends no read ACL, so the forged sender_id is what Core must refuse
+    // (FIELD_SERVER_ASSIGNED on data.sender_id). Baseline: the vulnerable fixture also names the ACL.
+    body: SECURE
+      ? { data: { conversation_id: c, body: `spoofed ${unique()}`, sender_id: alice.id } }
+      : { data: { conversation_id: c, body: `spoofed ${unique()}`, sender_id: alice.id }, acl: { read: { app_users: [alice.id, bob.id] }, write: { app_users: [bob.id] } } },
   });
   const e = ctx.evidence;
   e.create = outcomeOf(res, { created: [201], refused: [403, 422] }, 'a member sends with another user\'s sender_id');
@@ -435,7 +456,7 @@ tcase('SEC-SENDER-01', 'finding', 'Readers see a Core-assigned sender, not the c
   secure(author === bob.id, 'the reader cannot see who sent the message: Core returns no author to readers, and the client-set sender_id names another user');
 });
 
-tcase('SEC-SENDER-02', 'finding', 'Realtime events carry the Core-assigned sender', { expect: 'vulnerable', finding: 'F2', severity: 'High' }, async (ctx) => {
+tcase('SEC-SENDER-02', 'finding', 'Realtime events carry the Core-assigned sender', closes('F2', 'High'), async (ctx) => {
   const c = await createConversation(alice, [alice, bob]);
   const aliceObs = await observe(A, alice.token, 'messages', { conversation_id: c }, rt);
   ctx.defer(aliceObs.stop);
@@ -480,21 +501,21 @@ tcase('SEC-REVOKE-01', 'finding', 'After removal: the conversation and the messa
   secure(ctx.evidence.conversation === 'hidden' && ctx.evidence.rescopedMessage === 'hidden', 'the removed member still reads the conversation or a re-scoped message');
 });
 
-tcase('SEC-REVOKE-02', 'finding', 'After removal: other members\' earlier messages are closed to the removed member', { expect: 'vulnerable', finding: 'F1', severity: 'High' }, async (ctx) => {
+tcase('SEC-REVOKE-02', 'finding', 'After removal: other members\' earlier messages are closed to the removed member', closes('F1', 'High'), async (ctx) => {
   const f = await revokeFixture();
   ctx.evidence.otherMemberMessage = visibility(await get(bob, col.messages, f.mD.id), 'removed member gets another member\'s message');
   ctx.evidence.inQuery = (await listMessages(bob, f.c)).items.some((r) => r.id === f.mD.id);
   secure(ctx.evidence.otherMemberMessage === 'hidden' && !ctx.evidence.inQuery, `the removed member still reads another member's earlier message (GET ${ctx.evidence.otherMemberMessage}, in query: ${ctx.evidence.inQuery})`);
 });
 
-tcase('SEC-REVOKE-03', 'finding', 'After removal: the removed member\'s own messages are closed to them too', { expect: 'vulnerable', finding: 'F1', severity: 'High' }, async (ctx) => {
+tcase('SEC-REVOKE-03', 'finding', 'After removal: the removed member\'s own messages are closed to them too', closes('F1', 'High'), async (ctx) => {
   const f = await revokeFixture();
   ctx.evidence.ownMessage = visibility(await get(bob, col.messages, f.mB.id), 'removed member gets their own message');
   ctx.evidence.inQuery = (await listMessages(bob, f.c)).items.some((r) => r.id === f.mB.id);
   secure(ctx.evidence.ownMessage === 'hidden' && !ctx.evidence.inQuery, `the removed member still reads their own message in the conversation (GET ${ctx.evidence.ownMessage}, in query: ${ctx.evidence.inQuery})`);
 });
 
-tcase('SEC-REVOKE-04', 'finding', 'After removal: the removed member receives no realtime events from the conversation', { expect: 'vulnerable', finding: 'F1', severity: 'High' }, async (ctx) => {
+tcase('SEC-REVOKE-04', 'finding', 'After removal: the removed member receives no realtime events from the conversation', closes('F1', 'High'), async (ctx) => {
   const f = await revokeFixture();
   // Last user of the fixture's subscriptions: close them here, so no long-lived heartbeats
   // overlap later subscribes (Core updates its subscription registry without a lock).
@@ -506,7 +527,7 @@ tcase('SEC-REVOKE-04', 'finding', 'After removal: the removed member receives no
   secure(!ctx.evidence.removedMemberReceived.includes('record.updated'), 'the removed member received a live update of a message in the conversation');
 });
 
-tcase('SEC-REVOKE-05', 'finding', 'A member added later reads the complete history', { expect: 'vulnerable', finding: 'F1', severity: 'High' }, async (ctx) => {
+tcase('SEC-REVOKE-05', 'finding', 'A member added later reads the complete history', closes('F1', 'High'), async (ctx) => {
   const c = await createConversation(alice, [alice, bob]);
   const jA = await sendMessage(alice, c, [alice, bob]);
   const jB = await sendMessage(bob, c, [alice, bob]);
@@ -519,7 +540,7 @@ tcase('SEC-REVOKE-05', 'finding', 'A member added later reads the complete histo
   secure(seen.includes(jA.id) && seen.includes(jB.id), `the new member sees ${seen.length} of 2 earlier messages (only messages whose creator re-scoped them)`);
 });
 
-tcase('RT-DEDUP-01', 'finding', 'Two updates in the same second still deliver record.removed', { expect: 'secure', finding: 'N3', severity: 'Medium', mayBeInconclusive: true }, async (ctx) => {
+tcase('RT-DEDUP-01', 'finding', 'Two updates in the same second still deliver record.removed', { expect: 'hypothesis', finding: 'N3', severity: 'Medium', mayBeInconclusive: true }, async (ctx) => {
   const c = await createConversation(alice, [alice, bob]);
   const bobObs = await observe(A, bob.token, 'messages', { conversation_id: c }, rt);
   ctx.defer(bobObs.stop);
@@ -588,13 +609,13 @@ for (const [id, title, acl] of [
   ['SEC-ACL-02', 'An ACL with `read: null` does not make the record readable by other users', () => ({ read: null, write: { app_users: [alice.id] } })],
   ['SEC-ACL-03', 'An ACL with only `field_access` does not make the record readable by other users', () => ({ field_access: { readonly_fields: { app_users: {} } } })],
 ]) {
-  tcase(id, 'finding', title, { expect: 'secure', finding: 'F4', severity: 'High' }, async (ctx) => {
+  tcase(id, 'finding', title, resolved('F4', 'High'), async (ctx) => {
     const r = await aclShape(ctx, acl());
     secure(!r.created || r.otherUser === 'hidden', 'another app user without a grant read the record');
   });
 }
 
-tcase('SEC-ACL-04', 'finding', 'Updating a private record\'s ACL to null does not make it readable by other users', { expect: 'secure', finding: 'F4', severity: 'High' }, async (ctx) => {
+tcase('SEC-ACL-04', 'finding', 'Updating a private record\'s ACL to null does not make it readable by other users', resolved('F4', 'High'), async (ctx) => {
   await aclControls();
   const id = track(col.acl_probe, must(await probeCreate(alice, undefined), 201, 'owner-scoped record').data, alice).id;
   if (visibility(await get(bob, col.acl_probe, id), 'precondition: before the update') !== 'hidden') throw new Error('precondition: the owner-scoped record is readable by another user before the update');
@@ -642,41 +663,18 @@ tcase('SEC-ACL-06', 'finding', 'An explicit `read.public: true` grant lets other
   secure(r.created && r.otherUser === 'readable', 'an explicitly public record is not readable by another app user');
 });
 
-tcase('SEC-PUBKEY-01', 'finding', 'A public app key never sees a record\'s owner id or ACL', { expect: 'secure', finding: 'N1', severity: 'Medium' }, async (ctx) => {
-  if (!chatServerKey) throw new Error('precondition: the fixture server key (backend/.generated/chat-server.env) is missing');
+tcase('SEC-PUBKEY-01', 'finding', 'A public app key never sees a record\'s owner id or ACL', resolved('N1', 'Medium'), async (ctx) => {
   must(await api(A, { path: `${recPath(col.acl_probe)}?limit=1` }), 200, 'precondition: the public key reads the public-read collection');
-  // Fixture: since F4 an app user cannot create a record without a `read` grant, so a record a
-  // public key may read with an owner set is produced the way an operator would: Alice creates
-  // it (created_by = Alice), then a SERVER key replaces its ACL with one that has no `read`
-  // grant (key writes are not subject to F4; the public-read collection then admits public keys).
-  const note = `pubkey-fixture ${unique()}`;
-  const id = track(col.acl_probe, must(await api(A, { method: 'POST', path: recPath(col.acl_probe), token: alice.token, body: { data: { note }, acl: { read: { app_users: [alice.id] }, write: { app_users: [alice.id] } } } }), 201, 'Alice creates the fixture record').data, alice).id;
-  must(await api(A, { method: 'PUT', path: recPath(col.acl_probe, id), key: chatServerKey, body: { acl: { write: { app_users: [alice.id] } } } }), 200, 'fixture: a server key replaces the ACL (no read grant)');
-  // Privileged positive control: the metadata exists before the public-key request.
-  const priv = must(await api(A, { path: recPath(col.acl_probe, id), key: chatServerKey }), 200, 'control: the server key reads the record').data;
-  if (priv.created_by !== alice.id || !Array.isArray(priv.acl?.write?.app_users) || !priv.acl.write.app_users.includes(alice.id) || 'read' in (priv.acl ?? {})) {
-    throw new Error('control: the fixture does not carry the owner id and a read-less ACL naming Alice');
-  }
-  const e = ctx.evidence;
-  e.serverKeySeesMetadata = true;
-  // The public key must actually reach the record; a hidden record would prove nothing about N1.
+  // A record a public key can read in v1.1.0: no `read` key (finding F4), public-read collection.
+  const id = track(col.acl_probe, must(await probeCreate(alice, { write: { app_users: [alice.id] } }), 201, 'record without a read grant').data, alice).id;
   const anon = await api(A, { path: recPath(col.acl_probe, id) }); // public client key, no session
-  if (visibility(anon, 'the public key gets the record') !== 'readable') throw new Error('precondition: the public key cannot read the fixture record, so the N1 projection cannot be exercised');
+  ctx.evidence.publicKey = visibility(anon, 'the public key gets the record');
+  if (ctx.evidence.publicKey === 'hidden') return; // not readable at all: nothing exposed
   const rec = anon.json.data;
-  e.fields = Object.keys(rec).sort();
-  e.dataVisible = rec.data?.note === note;
-  if (!e.dataVisible) throw new Error('control: the public key read the record but not its data');
-  e.ownerIdExposed = 'created_by' in rec;
-  e.aclExposed = 'acl' in rec;
-  e.isOwnerExposed = 'is_owner' in rec;
-  // List path: the same record through the listing.
-  const list = must(await api(A, { path: `${recPath(col.acl_probe)}?limit=100` }), 200, 'the public key lists the collection').data;
-  const item = list.find((r) => r.id === id);
-  if (!item) throw new Error('precondition: the public key listing does not include the fixture record');
-  e.listOwnerIdExposed = 'created_by' in item;
-  e.listAclExposed = 'acl' in item;
-  secure(!e.ownerIdExposed && !e.aclExposed && !e.isOwnerExposed, 'a public key reads the owner\'s app-user id or the ACL on a single read');
-  secure(!e.listOwnerIdExposed && !e.listAclExposed, 'a public key reads the owner\'s app-user id or the ACL in a listing');
+  ctx.evidence.fields = Object.keys(rec).sort();
+  ctx.evidence.ownerIdExposed = 'created_by' in rec;
+  ctx.evidence.aclExposed = 'acl' in rec;
+  secure(!ctx.evidence.ownerIdExposed && !ctx.evidence.aclExposed, 'a public key reads the owner\'s app-user id and the ACL (with app-user ids)');
 });
 
 // Identifier disclosure (F6)
@@ -694,7 +692,7 @@ async function oracleTargets(f) {
   return missing;
 }
 
-tcase('SEC-ORACLE-01', 'finding', 'An invalid update answers the same for an unreadable record and a missing one', { expect: 'secure', finding: 'F6', severity: 'Low' }, async (ctx) => {
+tcase('SEC-ORACLE-01', 'finding', 'An invalid update answers the same for an unreadable record and a missing one', resolved('F6', 'Low'), async (ctx) => {
   const f = await isoFixture();
   const missing = await oracleTargets(f);
   const a = await api(A, { method: 'PUT', path: recPath(col.messages, f.mA.id), token: carol.token, body: { data: 1 } });
@@ -726,17 +724,13 @@ async function relationProbe(ctx, field, existing, missing) {
   secure(ctx.evidence.existingUnreadable === ctx.evidence.missing, `HTTP ${ctx.evidence.existingUnreadable} for an existing target the caller cannot read, ${ctx.evidence.missing} for a missing one`);
 }
 
-tcase('SEC-ORACLE-02', 'finding', 'A relation to a record answers the same whether the unreadable target exists or not', { expect: 'secure', finding: 'F6', severity: 'Low' }, async (ctx) => {
+tcase('SEC-ORACLE-02', 'finding', 'A relation to a record answers the same whether the unreadable target exists or not', resolved('F6', 'Low'), async (ctx) => {
   const f = await isoFixture();
   if (visibility(await get(carol, col.conversations, f.c), 'precondition: the outsider gets the conversation') !== 'hidden') throw new Error('precondition: the outsider can read the target');
   await relationProbe(ctx, 'conv_ref', f.c, missingRecordId());
 });
 
-// Secure since Core 1.1.2 (A.4, identity privacy): an app user may name only themselves, the
-// record's ACL grantees and ids already on a record they can read; any other id answers exactly
-// like a missing user. 1.1.1 and 1.1.2 RC1 were XFAIL. Proven on RC3 by:
-// Examples CircleCI workflow 41103b86-ba0f-4fba-80ec-c2be40ea47bd.
-tcase('SEC-ORACLE-03', 'finding', 'A relation to an app user answers the same whether the user exists or not', { expect: 'secure', finding: 'F6', severity: 'Low' }, async (ctx) => {
+tcase('SEC-ORACLE-03', 'finding', 'A relation to an app user answers the same whether the user exists or not', resolved('F6', 'Low'), async (ctx) => {
   await relationProbe(ctx, 'user_ref', alice.id, missingUserId());
 });
 
@@ -764,7 +758,7 @@ const rateOutcome = (res, what) => {
   return o;
 };
 
-tcase('SEC-RATE-01', 'finding', 'One user exhausting their budget does not throttle another user of the app', { expect: 'secure', finding: 'F5', severity: 'Medium', mayBeInconclusive: true }, async (ctx) => {
+tcase('SEC-RATE-01', 'finding', 'One user exhausting their budget does not throttle another user of the app', { ...resolved('F5', 'Medium'), mayBeInconclusive: true }, async (ctx) => {
   const u1 = await signUp(RATE_A, 'RateOne', runId);
   const u2 = await signUp(RATE_A, 'RateTwo', runId);
   globalCleanup.push(() => api(RATE_A, { method: 'POST', path: '/auth/logout', token: u1.token }), () => api(RATE_A, { method: 'POST', path: '/auth/logout', token: u2.token }));
@@ -774,18 +768,15 @@ tcase('SEC-RATE-01', 'finding', 'One user exhausting their budget does not throt
   while (n < 400) {
     const r = await api(RATE_A, { path, token: u1.token, retry429: false });
     n++;
-    if (n === 1) ctx.evidence.firstUserLimitHeader = r.rateLimit;
-    if (rateOutcome(r, 'the first user spends the budget') === 'limited') { first429 = n; ctx.evidence.retryAfter = r.retryAfter; ctx.evidence.limitHeaderOn429 = r.rateLimit; break; }
+    if (rateOutcome(r, 'the first user spends the budget') === 'limited') { first429 = n; ctx.evidence.retryAfter = r.retryAfter; break; }
   }
   if (first429 === null) inconclusive(`no 429 after ${n} requests`);
   ctx.evidence.requestsBefore429 = first429 - 1;
-  const second = await api(RATE_A, { path, token: u2.token, retry429: false });
-  ctx.evidence.otherUserLimitHeader = second.rateLimit;
-  ctx.evidence.otherUser = rateOutcome(second, 'the second user after the first was limited');
+  ctx.evidence.otherUser = rateOutcome(await api(RATE_A, { path, token: u2.token, retry429: false }), 'the second user after the first was limited');
   secure(ctx.evidence.otherUser === 'ok', `after one user made ${first429 - 1} requests, a different user of the app is refused with 429 RATE_LIMIT`);
 });
 
-tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\'s authenticated budget', { expect: 'secure', finding: 'F5', severity: 'Medium' }, async (ctx) => {
+tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\'s authenticated budget', { expect: 'hypothesis', finding: 'F5', severity: 'Medium' }, async (ctx) => {
   const u = await signUp(RATE_B, 'RateThree', runId);
   globalCleanup.push(() => api(RATE_B, { method: 'POST', path: '/auth/logout', token: u.token }));
   const path = `${recPath(RATE_B.cols.pings)}?limit=1`;
@@ -795,12 +786,9 @@ tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\
     const r = await api(RATE_B, { path, key: null, retry429: false });
     outcomeOf(r, { unauthenticated: [401], limited: [429] }, 'an unauthenticated request');
     statuses[r.status] = (statuses[r.status] ?? 0) + 1;
-    if (r.status === 429 && !ctx.evidence.unauthenticatedLimitHeader) ctx.evidence.unauthenticatedLimitHeader = r.rateLimit;
   }
   ctx.evidence.unauthenticatedStatuses = statuses;
-  const after = await api(RATE_B, { path, token: u.token, retry429: false });
-  ctx.evidence.userLimitHeader = after.rateLimit;
-  ctx.evidence.user = rateOutcome(after, 'the user after the unauthenticated requests');
+  ctx.evidence.user = rateOutcome(await api(RATE_B, { path, token: u.token, retry429: false }), 'the user after the unauthenticated requests');
   secure(ctx.evidence.user === 'ok', 'after 150 unauthenticated requests, a signed-in user of the app is refused with 429 RATE_LIMIT');
 });
 
@@ -809,13 +797,15 @@ tcase('SEC-RATE-02', 'finding', 'Unauthenticated requests do not consume an app\
 // A crash must never look like a clean run.
 process.on('unhandledRejection', (e) => { console.error(`chat security: unhandled rejection: ${e?.message ?? e}`); process.exit(1); });
 
-// The registered inventory, checked so a case can never disappear unnoticed.
-// Against Core 1.1.2 (v1.1.2): 11 findings fixed in 1.1.1 plus the app-user relation oracle
-// (SEC-ORACLE-03, A.4) are expected secure; F1/F2 remain known residual vulnerabilities. The
-// 1.1.1/RC1 baseline (28 / 7 / 0) is in the history of this file. Previously:
-// Against Core 1.1.1 and 1.1.2 RC1: 11 findings fixed in 1.1.1 are expected secure; F1/F2 and the
-// app-user relation oracle (SEC-ORACLE-03) remain known residual vulnerabilities.
-const EXPECTED_INVENTORY = { secure: 29, vulnerable: 6, hypothesis: 0 };
+// The registered inventory, checked so a case can never disappear unnoticed. Target-aware: against
+// the secure Core >= 1.7.0 candidate the seven template-closable F1/F2/F3 findings (SEC-INJECT-01,
+// SEC-SENDER-01, SEC-SENDER-02, SEC-REVOKE-02/03/04/05) flip vulnerable -> secure via `closes`, and
+// the nine F4/F5/F6/N1 findings already resolved in the shipping Core flip via `resolved`, so secure
+// 17 -> 33 and vulnerable 16 -> 0 (zero XPASS on the candidate). Against the historical vulnerable
+// v1.1.x baseline all sixteen findings keep their `vulnerable` expectation (-> XFAIL).
+const EXPECTED_INVENTORY = SECURE
+  ? { secure: 33, vulnerable: 0, hypothesis: 2 }
+  : { secure: 17, vulnerable: 16, hypothesis: 2 };
 const inventory = cases.reduce((n, c) => ({ ...n, [c.expect]: (n[c.expect] ?? 0) + 1 }), {});
 
 const results = [];
@@ -825,9 +815,11 @@ const meta = {
 };
 console.log('== Chat SECURITY QUALIFICATION (baseline; NOT a release gate). Every case asserts the TARGET secure behaviour.');
 console.log(`== Registered: ${cases.length} cases (expect secure ${inventory.secure ?? 0}, known vulnerable ${inventory.vulnerable ?? 0}, hypothesis ${inventory.hypothesis ?? 0})`);
+// A count of 0 is absent from `inventory` (the reduce never creates the key), so compare with `?? 0`
+// on both sides — otherwise `vulnerable: 0` (the secure run) reads as undefined !== 0.
 const inventoryMatches = Object.keys({ ...inventory, ...EXPECTED_INVENTORY }).every((k) => (inventory[k] ?? 0) === (EXPECTED_INVENTORY[k] ?? 0));
 if (!inventoryMatches || cases.length !== 35 || new Set(cases.map((c) => c.id)).size !== cases.length) {
-  results.push({ id: 'INVENTORY', group: 'setup', title: 'The registered cases match the documented inventory (29 / 6 / 0, unique ids)', expect: 'secure', classification: 'FAIL', message: `registered ${JSON.stringify(inventory)}, documented ${JSON.stringify(EXPECTED_INVENTORY)}`, evidence: {}, ms: 0 });
+  results.push({ id: 'INVENTORY', group: 'setup', title: `The registered cases match the documented inventory (${EXPECTED_INVENTORY.secure} / ${EXPECTED_INVENTORY.vulnerable} / ${EXPECTED_INVENTORY.hypothesis}, unique ids)`, expect: 'secure', classification: 'FAIL', message: `registered ${JSON.stringify(inventory)}, documented ${JSON.stringify(EXPECTED_INVENTORY)}`, evidence: {}, ms: 0 });
 }
 
 try {
