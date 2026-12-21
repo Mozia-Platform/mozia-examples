@@ -1,0 +1,7 @@
+# Generated from the backend provisioning by scripts/write-config.sh: never committed.
+Config/Mozia.local.xcconfig
+# Xcode per-user state and build output
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/

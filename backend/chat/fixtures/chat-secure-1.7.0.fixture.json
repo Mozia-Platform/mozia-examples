@@ -1,0 +1,98 @@
+{
+  "notice": "SECURE chat template for Core >= 1.7.0 (ADR 0001). Unlike chat-security.fixture.json (the vulnerable v1.1.x baseline), this opts `messages` into the generic parent-derived access_policy, so Core itself enforces membership, server-assigned authorship, and revocation of history. No trusted relay and no client-chosen message ACLs: against this template the security suite's F1/F2/F3 cases (SEC-REVOKE-02/03/04/05, SEC-SENDER-01, SEC-INJECT reader-ACL) move XFAIL -> XPASS. Nothing here is chat-specific. The CHAT app keeps the same key/collections/apps as the baseline fixture (so the full 35-case suite can run) and adds `access_policy` to `messages` only. acl_probe, relation_probe and the RATE_A/RATE_B apps are unchanged, non-inheriting fixtures for the F4/F5/F6/N1 cases.",
+  "apps": [
+    {
+      "key": "CHAT",
+      "name": "Chat secure fixture (Core 1.7.0)",
+      "collections": [
+        {
+          "name": "conversations",
+          "description": "Parent: membership IS the record read ACL (acl.read.app_users). Removing a member is one PATCH to this record's ACL; no message is touched. member_ids is display data only.",
+          "app_user": "create,read,update,delete",
+          "schema": {
+            "fields": [
+              { "name": "title", "type": "string", "required": true },
+              { "name": "member_ids", "type": "array" }
+            ],
+            "strict": true
+          }
+        },
+        {
+          "name": "messages",
+          "description": "Inheriting child: read derives from the parent conversation's CURRENT ACL; the server assigns `sender_id` (author) and refuses a client-chosen read ACL (ACL_INHERITED) or a forged sender (FIELD_SERVER_ASSIGNED).",
+          "app_user": "create,read,update,delete",
+          "schema": {
+            "fields": [
+              { "name": "conversation_id", "type": "relation", "target_collection": "conversations", "mode": "one", "required": true },
+              { "name": "body", "type": "text", "required": true },
+              { "name": "client_msg_id", "type": "string" },
+              { "name": "sender_id", "type": "relation", "target_collection": "app_users", "mode": "one" }
+            ],
+            "strict": true
+          },
+          "access_policy": {
+            "version": 1,
+            "parent": {
+              "field": "conversation_id",
+              "create_child": "read",
+              "child_read_acl": "reject"
+            },
+            "author": {
+              "expose": true,
+              "field": "sender_id"
+            }
+          }
+        },
+        {
+          "name": "acl_probe",
+          "description": "SECURITY TEST FIXTURE ONLY: ACL shapes (F4) and public-key metadata (N1). Non-inheriting, unchanged from the baseline.",
+          "app_user": "create,read,update,delete",
+          "public_read": true,
+          "schema": {
+            "fields": [
+              { "name": "note", "type": "string", "required": true }
+            ],
+            "strict": true
+          }
+        },
+        {
+          "name": "relation_probe",
+          "description": "SECURITY TEST FIXTURE ONLY: relation validation responses (F6). Non-inheriting, unchanged from the baseline.",
+          "app_user": "create,read,delete",
+          "schema": {
+            "fields": [
+              { "name": "label", "type": "string", "required": true },
+              { "name": "conv_ref", "type": "relation", "target_collection": "conversations", "mode": "one" },
+              { "name": "user_ref", "type": "relation", "target_collection": "app_users", "mode": "one" }
+            ],
+            "strict": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "RATE_A",
+      "name": "Chat secure rate A",
+      "collections": [
+        {
+          "name": "pings",
+          "description": "SECURITY TEST FIXTURE ONLY: shared request budget (F5)",
+          "app_user": "create,read",
+          "schema": { "fields": [{ "name": "n", "type": "integer" }], "strict": true }
+        }
+      ]
+    },
+    {
+      "key": "RATE_B",
+      "name": "Chat secure rate B",
+      "collections": [
+        {
+          "name": "pings",
+          "description": "SECURITY TEST FIXTURE ONLY: unauthenticated traffic and the app budget",
+          "app_user": "create,read",
+          "schema": { "fields": [{ "name": "n", "type": "integer" }], "strict": true }
+        }
+      ]
+    }
+  ]
+}

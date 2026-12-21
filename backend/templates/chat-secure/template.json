@@ -1,0 +1,56 @@
+{
+  "name": "chat-secure",
+  "description": "Mozia Secure Chat on Core >= 1.7.0 (ADR 0001): NO trusted relay. App users create and read conversations and messages directly through the SDK; the `messages` collection opts into the generic parent-derived access_policy, so Core itself enforces membership, assigns the author (sender_id), and derives each message's read ACL from its conversation. Membership IS the conversation record's read ACL. This model is security-qualified by backend/chat/security.mjs (PASS 35/0/0/0 against published Core v1.7.0). No server key is persisted: provisioning uses the app's server key only in memory to set schemas, and the apps run on the PUBLIC client key alone.",
+  "collections": [
+    {
+      "name": "conversations",
+      "description": "Secure Chat: one record per conversation. Membership IS the record read ACL (acl.read.app_users); the creator is its writer. Removing a member is one PATCH to this record's ACL; no message is touched. member_ids is display data only.",
+      "app_user": "create,read,update,delete",
+      "schema": {
+        "fields": [
+          { "name": "title", "type": "string", "required": true },
+          { "name": "member_ids", "type": "array" }
+        ],
+        "strict": true
+      }
+    },
+    {
+      "name": "messages",
+      "description": "Secure Chat: one record per message. Read derives from the parent conversation's CURRENT ACL; Core assigns sender_id (the exposed author) and refuses a client-chosen read ACL (422 ACL_INHERITED) or a forged sender (422 FIELD_SERVER_ASSIGNED). A non-member's create is refused like a missing parent.",
+      "app_user": "create,read,update,delete",
+      "schema": {
+        "fields": [
+          { "name": "conversation_id", "type": "relation", "target_collection": "conversations", "mode": "one", "required": true },
+          { "name": "body", "type": "text", "required": true },
+          { "name": "client_msg_id", "type": "string" },
+          { "name": "sender_id", "type": "relation", "target_collection": "app_users", "mode": "one" }
+        ],
+        "strict": true
+      },
+      "access_policy": {
+        "version": 1,
+        "parent": {
+          "field": "conversation_id",
+          "create_child": "read",
+          "child_read_acl": "reject"
+        },
+        "author": {
+          "expose": true,
+          "field": "sender_id"
+        }
+      }
+    },
+    {
+      "name": "directory",
+      "description": "Secure Chat: an OPT-IN public directory. Each user creates one record naming themselves (app_user_id + display name) with a public-read ACL, so others can find them to start a conversation. This replaces the relay's server-side user list; nothing here is private, and a user opts out by deleting their own record.",
+      "app_user": "create,read,update,delete",
+      "schema": {
+        "fields": [
+          { "name": "app_user_id", "type": "relation", "target_collection": "app_users", "mode": "one", "required": true },
+          { "name": "name", "type": "string" }
+        ],
+        "strict": true
+      }
+    }
+  ]
+}

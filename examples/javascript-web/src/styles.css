@@ -55,6 +55,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .task.done .title { text-decoration: line-through; color: var(--muted); }
 .task input[type='checkbox'] { width: 20px; height: 20px; }
 .tasks[aria-busy='true'] { opacity: 0.6; }
+.more { display: block; margin: 12px auto 0; }
+.more[hidden] { display: none; }
 .error, .notice { border-radius: 8px; padding: 10px 12px; margin: 0 0 16px; overflow-wrap: anywhere; }
 .error { background: var(--error-bg); color: var(--danger); border: 1px solid var(--danger); }
 .notice { background: var(--ok-bg); border: 1px solid var(--line); }

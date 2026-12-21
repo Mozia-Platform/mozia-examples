@@ -9,26 +9,39 @@ parameters:
   realtime: { type: boolean, default: false }
   # Chat security qualification (backend/chat): runs inside core-integration, after approval.
   chat: { type: boolean, default: false }
+  # Chat relay contract + relay security suites (backend/chat-relay): inside core-integration.
+  chat_relay: { type: boolean, default: false }
   electron: { type: boolean, default: false }
   rn_android: { type: boolean, default: false }
+  rn_chat_android: { type: boolean, default: false }
   flutter_android: { type: boolean, default: false }
   ci_config: { type: boolean, default: false }
   full_matrix: { type: boolean, default: false }
   run_macos: { type: boolean, default: false }
-  # The Mozia Core release every example is qualified against: tag v1.1.2 (commit e514efc, tree
-  # 49cbe32, on Core main). It is the RC3 commit itself.
-  # Qualifying run: Examples CircleCI workflow 41103b86-ba0f-4fba-80ec-c2be40ea47bd.
-  # The previous release, v1.1.1 (ce323e4), is in the history of this file.
-  core_sha: { type: string, default: e514efc88c9000e458b8ff2d2d5c72d3e52fa25e }
+  # The database Core runs on in core-integration (Core 1.2.0 supports all four).
+  db_engine: { type: enum, enum: [pgsql, mysql84, mariadb1011, mariadb114], default: pgsql }
+  # The setup config's trigger parameters (.circleci/config.yml), declared here only so a
+  # continuation that carries them is never refused. Unused: select-jobs.sh passes their
+  # values on as the flags, db_engine and core_sha above.
+  integration: { type: boolean, default: false }
+  integration_db_engine: { type: enum, enum: [pgsql, mysql84, mariadb1011, mariadb114], default: pgsql }
+  integration_core_sha: { type: string, default: "" }
+  # The Mozia Core release every example is qualified against: tag v1.7.0 (commit d50aa53, on
+  # Core main). Qualified locally against this published release (secure chat 35/0/0/0; web 11/11;
+  # backend 3/3; migrated chat-app contract 14/14; android assembleDebug). Earlier releases
+  # (v1.1.1 ce323e4, v1.1.2 e514efc) are in the history of this file.
+  core_sha: { type: string, default: d50aa53d4804ecc727474badacab88c25beddf0d }
 
 executors:
   linux:
     docker:
       - image: cimg/base:2026.11-24.04
     resource_class: medium
-  # A real Core: PostgreSQL 16 as a service container; Core, Reverb and a queue worker run in
-  # the primary container (scripts/ci/with-core.sh).
-  linux-core:
+  # A real Core, one executor per database engine (pipeline parameter db_engine): the database
+  # as a service container; Core, Reverb and a queue worker run in the primary container
+  # (scripts/ci/with-core.sh). MySQL-family servers at vendor defaults, the images Core's own CI
+  # uses for 1.2.0.
+  core-pgsql:
     docker:
       - image: cimg/base:2026.11-24.04
       - image: cimg/postgres:16.16
@@ -36,6 +49,32 @@ executors:
           POSTGRES_USER: mozia
           POSTGRES_PASSWORD: ci-disposable
           POSTGRES_DB: mozia_ci
+    resource_class: medium
+  core-mysql84:
+    docker:
+      - image: cimg/base:2026.11-24.04
+      - image: mysql:8.4.13
+        environment:
+          MYSQL_DATABASE: mozia_ci
+          MYSQL_USER: mozia
+          MYSQL_PASSWORD: ci-disposable
+          MYSQL_ROOT_PASSWORD: ci-root-disposable
+    resource_class: medium
+  core-mariadb1011:
+    docker:
+      - image: cimg/base:2026.11-24.04
+      - image: mariadb:10.11.19
+        environment: &mariadb-service-env
+          MARIADB_DATABASE: mozia_ci
+          MARIADB_USER: mozia
+          MARIADB_PASSWORD: ci-disposable
+          MARIADB_ROOT_PASSWORD: ci-root-disposable
+    resource_class: medium
+  core-mariadb114:
+    docker:
+      - image: cimg/base:2026.11-24.04
+      - image: mariadb:11.4.13
+        environment: *mariadb-service-env
     resource_class: medium
   android:
     docker:
@@ -131,32 +170,89 @@ jobs:
           path: examples/android-compose/app/build/reports
           destination: android-tasks-reports
 
-  # Scaffolds for examples that do not exist yet: each fails closed until its directory and the
-  # documented npm/gradle/flutter scripts exist (docs/CI.md, "Contract for a new example").
   electron-linux-build:
     executor: linux
     steps:
       - checkout
-      - node-toolchain
       - run: test -f examples/electron-chat/package.json || { echo "examples/electron-chat is missing"; exit 1; }
-      - run: cd examples/electron-chat && npm ci --no-audit --no-fund && npm run lint && npm test && npm run build:linux
+      - node-toolchain
+      - run:
+          name: Dependencies (npm ci once package-lock.json is committed), security lint, unit tests
+          command: |
+            cd examples/electron-chat
+            if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+            npm run lint
+            npm test
+      # No configuration is bundled: the package opens on its "not configured" screen. It proves
+      # the build only; an owner runs a configured build by hand (examples/electron-chat/README.md).
+      - run:
+          name: Unsigned Linux package (tar.gz)
+          command: cd examples/electron-chat && npm run build:linux
+      - run:
+          name: Keep the resolved package-lock.json
+          when: always
+          command: mkdir -p /tmp/electron-lock && cp examples/electron-chat/package-lock.json /tmp/electron-lock/ || true
       - store_artifacts:
           path: examples/electron-chat/dist
           destination: electron-chat-linux
+      - store_artifacts:
+          path: /tmp/electron-lock
+          destination: electron-chat-package-lock
 
+  # Both React Native examples (Tasks and Chat): same toolchain, template and checks.
   rn-android-build:
     executor: android
+    parameters:
+      example: { type: string, default: react-native }
+      config: { type: string, default: "node scripts/write-config.mjs ../../backend/.generated/public.env" }
     steps:
       - checkout
-      - run: test -f examples/react-native/package.json || { echo "examples/react-native is missing"; exit 1; }
+      - run: test -f examples/<< parameters.example >>/package.json || { echo "examples/<< parameters.example >> is missing"; exit 1; }
       - run: scripts/ci/install-toolchain.sh node
-      - run: cd examples/react-native && npm ci --no-audit --no-fund && npm test
-      - run: cd examples/react-native/android && ./gradlew --no-daemon assembleDebug
-      # React Native 0.77 default output; confirm when the example exists.
-      - run: mkdir -p /tmp/apk && cp examples/react-native/android/app/build/outputs/apk/debug/app-debug.apk "/tmp/apk/mozia-react-native-DEBUG-${CIRCLE_SHA1:0:7}.apk"
+      # React Native 0.77 is built and supported on JDK 17; the image defaults to 21.
+      - run:
+          name: Use JDK 17 for this job (the image default is 21)
+          command: |
+            JDK17=/usr/lib/jvm/java-1.17.0-openjdk-amd64
+            [ -x "$JDK17/bin/java" ] || { echo "JDK 17 not found at $JDK17"; ls /usr/lib/jvm; exit 1; }
+            echo "export JAVA_HOME=$JDK17" >> "$BASH_ENV"
+            echo 'export PATH="$JAVA_HOME/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: PUBLIC app configuration (device backend if configured, else placeholders)
+          command: scripts/ci/android-public-env.sh
+      - run:
+          name: Dependencies (npm ci once package-lock.json is committed) and Jest
+          command: |
+            cd examples/<< parameters.example >>
+            if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+            npm test -- --ci
+      - run:
+          name: Bundle configuration, then the Android project from the official 0.77.3 template
+          command: |
+            cd examples/<< parameters.example >>
+            << parameters.config >>
+            ./prepare-android.sh
+      - run:
+          name: Debug APK with the JS bundle embedded (no emulator)
+          command: cd examples/<< parameters.example >>/android && ./gradlew --no-daemon --console=plain assembleDebug
+      # React Native 0.77 default output; confirm with the first build.
+      - run:
+          name: Collect the debug APK (debug-signed with this job's throwaway key; not a release)
+          command: |
+            mkdir -p /tmp/apk
+            cp examples/<< parameters.example >>/android/app/build/outputs/apk/debug/app-debug.apk \
+              "/tmp/apk/mozia-<< parameters.example >>-DEBUG-$(cat /tmp/apk-mode)-${CIRCLE_SHA1:0:7}.apk"
+      # The resolved lockfile, to commit after the first green build (examples/<< parameters.example >>/README.md).
+      - run:
+          name: Keep the resolved package-lock.json
+          when: always
+          command: mkdir -p /tmp/rn-lock && cp examples/<< parameters.example >>/package-lock.json /tmp/rn-lock/ || true
       - store_artifacts:
           path: /tmp/apk
           destination: debug-apk
+      - store_artifacts:
+          path: /tmp/rn-lock
+          destination: << parameters.example >>-package-lock
 
   flutter-android-build:
     executor: android
@@ -164,23 +260,52 @@ jobs:
       - checkout
       - run: test -f examples/flutter/pubspec.yaml || { echo "examples/flutter is missing"; exit 1; }
       - run: scripts/ci/install-toolchain.sh flutter
-      - run: cd examples/flutter && flutter pub get && flutter analyze && flutter test && flutter build apk --debug
-      # Flutter's default debug APK output; confirm when the example exists.
-      - run: mkdir -p /tmp/apk && cp examples/flutter/build/app/outputs/flutter-apk/app-debug.apk "/tmp/apk/mozia-flutter-DEBUG-${CIRCLE_SHA1:0:7}.apk"
+      - run:
+          name: PUBLIC app configuration (device backend if configured, else placeholders)
+          command: scripts/ci/android-public-env.sh
+      - run:
+          name: Generate the Android project with this Flutter, then apply the example's Android files
+          command: cd examples/flutter && ./prepare-android.sh
+      - run:
+          name: Analyze, unit and widget tests, debug APK (no emulator)
+          command: |
+            cd examples/flutter
+            flutter pub get
+            flutter analyze
+            flutter test
+            flutter build apk --debug --dart-define-from-file=../../backend/.generated/public.env
+      # Flutter's default debug APK output; confirm with the first build.
+      - run:
+          name: Collect the debug APK (debug-signed with this job's throwaway key; not a release)
+          command: |
+            mkdir -p /tmp/apk
+            cp examples/flutter/build/app/outputs/flutter-apk/app-debug.apk \
+              "/tmp/apk/mozia-flutter-DEBUG-$(cat /tmp/apk-mode)-${CIRCLE_SHA1:0:7}.apk"
+      # The resolved lockfile, to commit after the first green build (examples/flutter/README.md).
+      - run:
+          name: Keep the resolved pubspec.lock
+          when: always
+          command: mkdir -p /tmp/flutter-lock && cp examples/flutter/pubspec.lock /tmp/flutter-lock/ || true
       - store_artifacts:
           path: /tmp/apk
           destination: debug-apk
+      - store_artifacts:
+          path: /tmp/flutter-lock
+          destination: flutter-pubspec-lock
 
   # ---- real Core: one instance per pipeline, behind approval ------------------------------
 
   core-integration:
-    executor: linux-core
+    executor: core-<< pipeline.parameters.db_engine >>
     environment:
       CORE_SHA: << pipeline.parameters.core_sha >>
+      # Not DB_ENGINE: Laravel reads that as the MySQL/MariaDB storage engine.
+      MOZIA_CI_DB_ENGINE: << pipeline.parameters.db_engine >>
       RUN_BACKEND: << pipeline.parameters.backend >>
       RUN_WEB: << pipeline.parameters.web_tasks >>
       RUN_REALTIME: << pipeline.parameters.realtime >>
       RUN_CHAT: << pipeline.parameters.chat >>
+      RUN_CHAT_RELAY: << pipeline.parameters.chat_relay >>
     steps:
       - checkout
       - run:
@@ -197,7 +322,7 @@ jobs:
           key: composer-core-v1-<< pipeline.parameters.core_sha >>
           paths: [~/mozia-core/vendor]
       - run:
-          name: Core environment (throwaway values) and migrations on PostgreSQL 16
+          name: Core environment (throwaway values) and migrations on << pipeline.parameters.db_engine >>
           command: scripts/ci/prepare-core.sh
       - run:
           name: Start Core, Reverb and a queue worker; provision; run the selected suites
@@ -218,14 +343,25 @@ jobs:
     steps:
       - checkout
       - run:
+          name: Fail closed without the iOS example
+          command: test -d examples/ios-swiftui/MoziaTasks.xcodeproj || { echo "no iOS example project"; exit 1; }
+      # The Mozia Swift package resolves from the PRIVATE mozia-ios repository (tag 1.0.0).
+      # Read access for this job is an owner action (docs/CI.md); until then this step stops
+      # the job before any build time is spent.
+      - run:
+          name: Fail closed unless mozia-ios 1.0.0 is readable
+          command: |
+            git ls-remote --exit-code --tags https://github.com/Mozia-Platform/mozia-ios.git refs/tags/1.0.0 > /dev/null \
+              || { echo "mozia-ios is not readable from this job (owner action: grant read access)"; exit 1; }
+      - run:
           # Compile check only: an UNSIGNED build for the iOS Simulator SDK. It produces no
           # installable iPhone app (no IPA), boots no simulator and uses no signing material.
-          name: Fail closed until the iOS examples and their signing setup exist
+          # No Mozia configuration is needed: the app then opens on its "not configured" screen.
+          name: Unsigned iOS Simulator build of examples/ios-swiftui
           command: |
-            test -d examples/ios-swiftui/MoziaTasks.xcodeproj || { echo "no iOS example project yet"; exit 1; }
-            # Unsigned simulator-SDK compile only; no simulator is booted and nothing is signed.
             xcodebuild -project examples/ios-swiftui/MoziaTasks.xcodeproj -scheme MoziaTasks \
-              -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+              -destination 'generic/platform=iOS Simulator' -configuration Debug \
+              CODE_SIGNING_ALLOWED=NO build
 
 workflows:
   # One workflow per area: CircleCI cannot skip single jobs inside a workflow.
@@ -281,6 +417,22 @@ workflows:
       - rn-android-build:
           requires: [approve-rn-android-build]
 
+  rn-chat-android:
+    when:
+      and:
+        - not: << pipeline.parameters.full_matrix >>
+        - << pipeline.parameters.rn_chat_android >>
+    jobs:
+      # Heavy (Android SDK / packaging): runs only after a person approves it.
+      - approve-rn-chat-android-build:
+          type: approval
+      - rn-android-build:
+          name: rn-chat-android-build
+          example: react-native-chat
+          # Placeholder public chat values (build-check only), then the app's bundle config.
+          config: "(cd ../.. && scripts/ci/chat-public-env.sh) && node scripts/write-config.mjs ../../backend/.generated/chat-public.env"
+          requires: [approve-rn-chat-android-build]
+
   flutter-android:
     when:
       and:
@@ -303,6 +455,7 @@ workflows:
             - << pipeline.parameters.web_tasks >>
             - << pipeline.parameters.realtime >>
             - << pipeline.parameters.chat >>
+            - << pipeline.parameters.chat_relay >>
     jobs:
       - approve-core-integration:
           type: approval

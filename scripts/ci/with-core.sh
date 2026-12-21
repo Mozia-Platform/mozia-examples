@@ -13,7 +13,8 @@ export MOZIA_REVERB_KEY=mozia-ci-key MOZIA_REVERB_HOST=127.0.0.1 MOZIA_REVERB_PO
 # passwords and secrets are masked. The keys and passwords of this job are throwaway anyway.
 redact() {
   sed -E \
-    -e 's/mz_(client|javascript|rest|master|webhook|file|dotnet)_[A-Za-z0-9_]+/mz_\1_[REDACTED]/g' \
+    -e 's/mz_(client|javascript|rest|master|webhook|file|dotnet|session|admin|read|write)_[A-Za-z0-9_]+/mz_\1_[REDACTED]/g' \
+    -e 's/(X-Mozia-(Session-Token|App-Key|Api-Key):[[:space:]]*)[^[:space:]"]+/\1[REDACTED]/gI' \
     -e 's/(Bearer )[^ "'"'"',}]+/\1[REDACTED]/g' \
     -e 's/("?(session_token|password|password_confirmation|token|secret|raw_key|app_secret)"?[[:space:]]*[:=][[:space:]]*"?)[^",} ]+/\1[REDACTED]/gI' \
     "$1" > "$2"
@@ -55,6 +56,10 @@ printf '%s\n' "$MOZIA_ADMIN_PASSWORD" | (cd "$CORE_DIR" && php artisan mozia:boo
 # administrator, so it runs before the password is dropped.
 if [ "${RUN_CHAT:-false}" = true ]; then
   (cd backend && npm run -s provision:chat)
+fi
+# Mozia Chat (DEPRECATED relay template, its own app) when the relay suites are selected.
+if [ "${RUN_CHAT_RELAY:-false}" = true ]; then
+  (cd backend && npm run -s provision:chat-relay)
 fi
 unset MOZIA_ADMIN_PASSWORD
 

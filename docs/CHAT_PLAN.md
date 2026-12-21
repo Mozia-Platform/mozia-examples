@@ -1,14 +1,30 @@
-# Mozia Chat: Electron and React Native plan (not implemented; NOT production ready)
+# Mozia Chat: Electron and React Native plan
 
 **First cross-device example:** Electron on a Mac and React Native on a physical phone, both
 signed in to the **same** Mozia Core, exchanging messages in real time.
 
 ## Security status (read first)
 
-**Chat cannot be built securely on Mozia Core v1.1.0, v1.1.1 or v1.1.2 with clients writing
-messages directly.** No Chat app is implemented in this repository, and the secure-chat release gate is
-**CLOSED**. (A design where a developer-run backend is the only writer is neither implemented
-nor tested here.)
+> **RESOLVED on Mozia Core >= 1.7.0 (ADR 0001).** The chat apps are implemented and talk to Core
+> directly; Core's generic parent-derived `access_policy` closes the findings below. See
+> [backend/chat/SECURE_CHAT_1.7.0.md](../backend/chat/SECURE_CHAT_1.7.0.md). The 35-case suite
+> ([backend/chat/security.mjs](../backend/chat/README.md)) asserts the secure behaviour and passes
+> **35/0/0/0** against published Core v1.7.0. The trusted relay is **deprecated**.
+>
+> **Important: the fix is the configured policy, not the Core version alone.** Upgrading Core to
+> 1.7.0 does nothing for a chat unless the `messages` collection is actually provisioned with the
+> `access_policy` (template [`backend/templates/chat-secure`](../backend/templates/chat-secure/template.json),
+> `npm run provision:chat-app`). A `messages` collection left without the policy behaves like the
+> v1.1.x baseline below. Membership must live in the conversation record's `acl.read.app_users`, and
+> messages must be created with no client ACL and no client `sender_id`.
+>
+> The remainder of this section is the **pre-1.7.0 (v1.1.x) baseline** the suite still measures when
+> no policy is set — retained as the record of the findings and the review that led to ADR 0001. It
+> is history, not current behaviour on a correctly configured 1.7.0 Core.
+
+**Baseline (Mozia Core v1.1.0, v1.1.1 or v1.1.2, no access_policy):** a chat with clients writing
+messages directly cannot be built securely — this is what the suite measures and what the relay
+worked around. (A design where a developer-run backend was the only writer is the deprecated relay.)
 
 **Status on v1.1.2** (the release CI pins, `e514efc`; qualified as RC3 by Examples CircleCI
 workflow `41103b86-ba0f-4fba-80ec-c2be40ea47bd` against the inventory 29 expected secure, 6 known vulnerable):
@@ -216,3 +232,25 @@ network.
 
 Use a **dedicated** development Core for this, not the examples' disposable instance shared
 with automated tests, and never production.
+
+## Trusted relay (decided 2026-11-29; NOT YET SECURITY-QUALIFIED)
+
+The chat apps are built on a **trusted relay** in this repository
+([backend/chat-relay](../backend/chat-relay/README.md), template
+[backend/templates/chat](../backend/templates/chat/README.md)). The relay is the only writer of
+conversations and messages; clients read through the official SDKs.
+- **No dependency on Core changes:** no chat code in Core, and no use of the proposed
+  `inherit_from` / `expose_author`.
+- **What the relay closes:**
+  - client-written messages and injection (F3);
+  - forged senders (F2): the sender is relay-asserted from Core's `auth.me`;
+  - revocation and late joiners (F1), after a bounded ACL rewrite.
+- **What it doesn't reintroduce:** the app-user id oracle.
+- **What it adds:**
+  - a powerful relay credential;
+  - one rate-limit principal for all chat writes;
+  - non-atomic revocation.
+
+A new relay security suite (`backend/chat-relay/security.mjs`) qualifies it. The suite above
+(`backend/chat/security.mjs`) and its XFAIL expectations are unchanged. **The secure-chat release
+gate stays CLOSED**, and the apps say "Not yet security-qualified".

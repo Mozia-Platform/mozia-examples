@@ -35,6 +35,24 @@ val serverUrl = (mozia.getProperty("MOZIA_ANDROID_SERVER_URL")?.trim()?.ifEmpty 
 val appId = moziaValue("MOZIA_PUBLIC_APP_ID").toLong()
 val tasksCollectionId = moziaValue("MOZIA_PUBLIC_TASKS_COLLECTION_ID").toLong()
 
+// Optional, realtime (Beta): Core's public Reverb settings. The key, host and port are needed
+// together, or none of them; a loopback host is rewritten to the emulator's 10.0.2.2. The
+// Reverb app KEY is public, like a Pusher key. Left unset, realtime stays off.
+fun moziaOptional(name: String): String = (mozia.getProperty(name) ?: "").trim()
+val reverbKey = moziaOptional("MOZIA_PUBLIC_REVERB_KEY")
+val reverbHostRaw = moziaOptional("MOZIA_PUBLIC_REVERB_HOST")
+val reverbPortRaw = moziaOptional("MOZIA_PUBLIC_REVERB_PORT")
+if ((reverbKey.isNotEmpty() || reverbHostRaw.isNotEmpty() || reverbPortRaw.isNotEmpty()) &&
+    (reverbKey.isEmpty() || reverbHostRaw.isEmpty() || (reverbPortRaw.toIntOrNull() ?: 0) <= 0)
+) {
+    throw GradleException(
+        "Realtime needs MOZIA_PUBLIC_REVERB_KEY, _HOST and a numeric _PORT together, or none of them."
+    )
+}
+val reverbHost = if (reverbHostRaw == "127.0.0.1" || reverbHostRaw == "localhost") "10.0.2.2" else reverbHostRaw
+val reverbPort = reverbPortRaw.toIntOrNull() ?: 0
+val reverbSecure = moziaOptional("MOZIA_PUBLIC_REVERB_SECURE") == "true"
+
 // A release build must not talk plain HTTP: its network security config forbids cleartext,
 // and this check stops the build before such an APK exists.
 gradle.taskGraph.whenReady {
@@ -59,6 +77,11 @@ android {
         buildConfigField("String", "MOZIA_CLIENT_KEY", "\"$clientKey\"")
         buildConfigField("long", "MOZIA_APP_ID", "${appId}L")
         buildConfigField("long", "MOZIA_TASKS_COLLECTION_ID", "${tasksCollectionId}L")
+        // Realtime (Beta): empty key / 0 port when not provisioned.
+        buildConfigField("String", "MOZIA_REVERB_KEY", "\"$reverbKey\"")
+        buildConfigField("String", "MOZIA_REVERB_HOST", "\"$reverbHost\"")
+        buildConfigField("int", "MOZIA_REVERB_PORT", "$reverbPort")
+        buildConfigField("boolean", "MOZIA_REVERB_SECURE", "$reverbSecure")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Demo-user credentials for the acceptance tests come from the environment at test
@@ -99,7 +122,7 @@ android {
 
 dependencies {
     // The published Mozia Android SDK, from Maven Central.
-    implementation("io.github.mozia-platform:mozia-android:1.0.0")
+    implementation("io.github.mozia-platform:mozia-android:1.2.0")
 
     implementation(platform("androidx.compose:compose-bom:2023.10.01"))
     implementation("androidx.compose.ui:ui")

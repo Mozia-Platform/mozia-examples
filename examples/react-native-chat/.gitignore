@@ -1,0 +1,9 @@
+node_modules/
+# Generated from the chat provisioning by `npm run config`: never committed.
+src/chat.config.json
+# The native projects are generated from the official template (prepare-android.sh).
+/android/
+/ios/
+.metro-health-check*
+coverage/
+*.log

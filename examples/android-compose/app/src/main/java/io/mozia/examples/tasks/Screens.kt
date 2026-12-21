@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -179,9 +180,13 @@ private fun AuthForm(viewModel: TasksViewModel, busy: Boolean) {
 @Composable
 private fun TasksList(viewModel: TasksViewModel, state: UiState) {
     var title by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var renaming by remember { mutableStateOf<Task?>(null) }
 
     Text(state.email ?: "", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("account"))
+    state.live?.let { live ->
+        Text(live, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("live"))
+    }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
         OutlinedTextField(title, { title = it }, label = { Text("New task") }, singleLine = true,
             modifier = Modifier.weight(1f).testTag("new-task"))
@@ -191,18 +196,52 @@ private fun TasksList(viewModel: TasksViewModel, state: UiState) {
             modifier = Modifier.padding(start = 8.dp).testTag("add"),
         ) { Text("Add") }
     }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+        OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { viewModel.search(query) }),
+            modifier = Modifier.weight(1f).testTag("search"))
+        Button(
+            onClick = { viewModel.search(query) },
+            enabled = !state.busy,
+            modifier = Modifier.padding(start = 8.dp).testTag("search-submit"),
+        ) { Text("Search") }
+        if (state.searchResults != null) {
+            TextButton(
+                onClick = { query = ""; viewModel.clearSearch() },
+                modifier = Modifier.testTag("search-clear"),
+            ) { Text("Clear") }
+        }
+    }
+    val filters = listOf(Filter.All, Filter.Active, Filter.Done)
+    TabRow(selectedTabIndex = filters.indexOf(state.filter), modifier = Modifier.padding(bottom = 8.dp)) {
+        filters.forEach { filter ->
+            Tab(
+                selected = state.filter == filter,
+                onClick = { viewModel.setFilter(filter) },
+                text = { Text(filter.name) },
+                modifier = Modifier.testTag("filter-${filter.name.lowercase()}"),
+            )
+        }
+    }
+    val rows = state.displayed
     val done = state.tasks.count { it.done }
     Text(
         when {
+            state.searchResults?.isEmpty() == true -> "No tasks match your search."
+            state.searchResults != null ->
+                "${rows.size} search result${if (rows.size == 1) "" else "s"}" +
+                    if (state.filter == Filter.All) "" else " (${state.filter.name.lowercase()})"
             state.loadingTasks && state.tasks.isEmpty() -> "Loading tasks…"
             state.tasks.isEmpty() -> "No tasks yet. Add your first one above."
-            else -> "$done of ${state.tasks.size} done"
+            else -> "$done of ${state.tasks.size}${if (state.nextCursor != null) "+" else ""} done" +
+                if (state.filter == Filter.All) "" else ", showing ${state.filter.name.lowercase()}"
         },
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.testTag("summary"),
     )
     LazyColumn(Modifier.fillMaxWidth().testTag("task-list")) {
-        items(state.tasks, key = { it.id }) { task ->
+        items(rows, key = { it.id }) { task ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("task-${task.title}")) {
                 Checkbox(
                     checked = task.done,
@@ -221,6 +260,15 @@ private fun TasksList(viewModel: TasksViewModel, state: UiState) {
                 IconButton(onClick = { viewModel.delete(task) }, enabled = !state.busy, modifier = Modifier.testTag("delete-${task.title}")) {
                     Icon(Icons.Filled.Delete, contentDescription = "Delete ${task.title}")
                 }
+            }
+        }
+        if (state.searchResults == null && state.nextCursor != null) {
+            item(key = "load-more") {
+                OutlinedButton(
+                    onClick = viewModel::loadMore,
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("load-more"),
+                ) { Text("Load more") }
             }
         }
     }

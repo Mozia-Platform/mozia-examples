@@ -28,7 +28,10 @@ import { fileURLToPath } from 'node:url';
 const BACKEND = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(BACKEND, '.generated');
 const CLI = join(BACKEND, 'node_modules', 'mozia-cli', 'dist', 'index.js');
-const FIXTURE = join(BACKEND, 'chat', 'fixtures', 'chat-security.fixture.json');
+// Core >= 1.7.0 secure template: `messages` opts into the generic parent-derived access_policy
+// (ADR 0001), so Core enforces membership, server-assigned authorship and revocation of history.
+// The baseline chat-security.fixture.json remains for measuring the vulnerable v1.1.x behaviour.
+const FIXTURE = join(BACKEND, 'chat', 'fixtures', 'chat-secure-1.7.0.fixture.json');
 
 function die(message) {
   console.error(`provision:chat: ${message}`);
@@ -93,9 +96,6 @@ try {
     if (!/^mz_client_\w+$/.test(clientKey)) fail(`could not read the public client key of ${app.key}`);
     if (!/^mz_rest_\w+$/.test(serverKey)) fail(`could not read the server key of ${app.key}`);
     out[`CHAT_${app.key}_APP_ID`] = appId;
-    // SEC-PUBKEY-01 fixture setup only (a server key rewrites one test record's ACL): kept in a
-    // separate 0600 file so chat.env stays public values only. Never used by client-side code.
-    if (app.key === 'CHAT') writeFileSync(join(OUT, 'chat-server.env'), `CHAT_CHAT_SERVER_KEY=${serverKey}\n`, { mode: 0o600 });
     out[`CHAT_${app.key}_CLIENT_KEY`] = clientKey;
 
     // Every collection first: a relation's target must exist when its schema is applied.
@@ -106,12 +106,20 @@ try {
       out[`CHAT_${app.key}_COL_${c.name.toUpperCase()}`] = ids[c.name];
     }
     for (const c of app.collections) {
+      // Forward the collection's opt-in access_policy (ADR 0001) alongside the schema, so Core
+      // actually applies the parent-derived read / server-assigned author policy to the collection.
+      // Without this a secure fixture would be provisioned as a plain (vulnerable) collection.
+      const putBody = { schema: c.schema };
+      if (c.access_policy !== undefined) putBody.access_policy = c.access_policy;
       const res = await fetch(`${serverURL}/api/apps/${appId}/collections/${ids[c.name]}`, {
         method: 'PUT',
         headers: { 'X-Mozia-App-Key': serverKey, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ schema: c.schema }),
+        body: JSON.stringify(putBody),
       });
       if (!res.ok) fail(`schema of ${app.key}/${c.name} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      // Record, per app, whether a collection inherits (has an access_policy parent) so the suite
+      // can exercise the secure-client contract (no client acl.read / no forged author) for it.
+      if (c.access_policy?.parent !== undefined) out[`CHAT_${app.key}_${c.name.toUpperCase()}_INHERITING`] = 1;
       const perms = ['collections', 'permissions', '--app', String(appId), '--collection', String(ids[c.name]),
         '--app-user', c.app_user];
       if (c.public_read) perms.push('--public-read');
