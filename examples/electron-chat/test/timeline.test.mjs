@@ -3,7 +3,8 @@ import { test } from 'node:test';
 
 import { addPending, addRecords, confirmSend, createTimeline, failPending, removeRecord, view } from '../src/main/timeline.js';
 
-const record = (id, body, extra = {}) => ({ id, data: { body, sender_id: 1, sender_name: 'Alice', ...extra }, created_at: `2026-11-29T10:00:0${id}.000000Z` });
+// On Core 1.7.0 the sender is the server-assigned author (record.author), not a client field.
+const record = (id, body, extra = {}) => ({ id, data: { body, sender_id: 1, ...extra }, author: { id: 1, name: 'Alice' }, created_at: `2026-11-29T10:00:0${id}.000000Z` });
 
 test('records are keyed by id and shown oldest first', () => {
   const t = createTimeline();
@@ -17,12 +18,12 @@ test('a send shows at once and is replaced by its record, whichever arrives firs
   addPending(live, { clientMsgId: 'x', body: 'hi', senderId: 1, senderName: 'Alice' });
   assert.equal(view(live)[0].state, 'sending');
   addRecords(live, [record(5, 'hi', { client_msg_id: 'x' })]); // realtime first
-  confirmSend(live, { id: 5, client_msg_id: 'x' });
+  confirmSend(live, record(5, 'hi', { client_msg_id: 'x' }));
   assert.deepEqual(view(live).map((m) => [m.id, m.state]), [[5, 'sent']]);
 
   const answer = createTimeline();
   addPending(answer, { clientMsgId: 'y', body: 'yo', senderId: 1, senderName: 'Alice' });
-  confirmSend(answer, { id: 6, client_msg_id: 'y' }); // the relay's answer first
+  confirmSend(answer, record(6, 'yo', { client_msg_id: 'y' })); // the create response first
   addRecords(answer, [record(6, 'yo', { client_msg_id: 'y' })]);
   assert.equal(view(answer).length, 1);
 });

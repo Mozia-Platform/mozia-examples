@@ -39,7 +39,7 @@ export function parseConfig(values) {
     appKey,
     conversationsCollectionId: id('conversationsCollectionId'),
     messagesCollectionId: id('messagesCollectionId'),
-    relayURL: url('relayURL'),
+    directoryCollectionId: id('directoryCollectionId'),
     realtime: null,
   };
   // Realtime (Beta) is optional, but all-or-nothing.

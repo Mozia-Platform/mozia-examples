@@ -18,7 +18,6 @@ import {
 } from 'react-native';
 
 import { ConfigurationError, parseChatConfig, type ChatConfig } from './config';
-import { createRelayClient } from './relay';
 import { keychainStore, type TokenStore } from './session';
 import { ChatStore, type ChatState, type Conversation } from './store';
 import type { Message } from './timeline';
@@ -30,7 +29,7 @@ interface AppProps {
   tokenStore?: TokenStore;
 }
 
-const QUALIFICATION = 'Not yet security-qualified: senders are verified by the chat relay, not by Mozia Core. Don\'t share anything private.';
+const QUALIFICATION = 'Example on a local, disposable Mozia Core. Chat security is enforced by Core 1.7.0 (access_policy); still, don\'t put anything genuinely private in a demo.';
 
 export default function App({ values, tokenStore = keychainStore }: AppProps) {
   const config = useMemo<ChatConfig | string>(() => {
@@ -76,7 +75,7 @@ function useTheme(): Theme {
 // ---- screens -------------------------------------------------------------------------------
 
 function ChatApp({ config, tokenStore, theme }: { config: ChatConfig; tokenStore: TokenStore; theme: Theme }) {
-  const [store] = useState(() => new ChatStore(config, tokenStore, createRelayClient(config.relayURL)));
+  const [store] = useState(() => new ChatStore(config, tokenStore));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
 
   useEffect(() => {
@@ -192,9 +191,9 @@ function ConversationView({ store, state, theme }: { store: ChatStore; state: Ch
           const mine = item.senderId === state.account?.id;
           return (
             <View style={[styles.bubble, { borderColor: item.state === 'failed' ? theme.danger : theme.line, backgroundColor: mine ? theme.mine : theme.surface, alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
-              {/* The sender comes from the relay, which verified the session; Core itself does not. */}
+              {/* The sender is the author Core assigned on the server (access_policy), not a client field. */}
               <Text style={{ color: theme.muted, fontSize: 12 }}>
-                {item.senderName ?? `User ${item.senderId}`} · verified by the relay{item.state === 'sending' ? ' · sending…' : ''}
+                {item.senderName ?? `User ${item.senderId}`} · verified by Mozia Core{item.state === 'sending' ? ' · sending…' : ''}
               </Text>
               <Text style={{ color: theme.ink }}>{item.body}</Text>
               {item.state === 'failed' ? (

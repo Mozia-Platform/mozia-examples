@@ -221,8 +221,8 @@ function Conversation({ conversation, account, busy, run, timeline }) {
         key: m.id ?? m.clientMsgId,
         className: `bubble${m.senderId === account?.id ? ' mine' : ''}${m.state === 'failed' ? ' failed' : ''}`,
       },
-      // The sender comes from the relay, which verified the session; Core itself does not.
-      h('div', { className: 'who' }, `${m.senderName ?? `User ${m.senderId}`} · verified by the relay${m.state === 'sending' ? ' · sending…' : ''}`),
+      // The sender is the author Core assigned on the server (access_policy), not a client field.
+      h('div', { className: 'who' }, `${m.senderName ?? `User ${m.senderId}`} · verified by Mozia Core${m.state === 'sending' ? ' · sending…' : ''}`),
       h('div', null, m.body),
       m.state === 'failed' ? h('div', { className: 'row' },
         h('span', { className: 'muted' }, describe(m.error)),

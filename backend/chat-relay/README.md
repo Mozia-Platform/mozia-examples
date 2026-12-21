@@ -1,7 +1,17 @@
 # Mozia Chat relay
 
-> **NOT YET SECURITY-QUALIFIED. The Secure Chat gate is CLOSED.** The relay and the apps built
-> on it are a design under qualification. Don't use them for anything private.
+> **DEPRECATED — superseded by Core 1.7.0's `access_policy` (ADR 0001).** This trusted relay was
+> a stopgap for Core versions that had no server-assigned authorship or parent-derived ACLs. On
+> Core >= 1.7.0 the chat apps talk to Core directly and Core enforces chat security itself; see
+> [`backend/chat-app`](../chat-app/provision.mjs), the secure template
+> [`backend/templates/chat-secure`](../templates/chat-secure/template.json), and the qualified
+> model in [`backend/chat/SECURE_CHAT_1.7.0.md`](../chat/SECURE_CHAT_1.7.0.md). The relay and its
+> suites are kept here as the historical record of that architecture (and the review that led to
+> ADR 0001); they are **no longer used by the example apps**. Don't build on the relay for new work.
+>
+> _Original status when the relay was the chat backend:_
+> **NOT YET SECURITY-QUALIFIED. The Secure Chat gate was CLOSED.** The relay and the apps built
+> on it were a design under qualification. Don't use them for anything private.
 
 The relay is the **only writer** of chat conversations and messages. Clients still read through
 the official SDKs, under Core's record ACLs, over REST and realtime. They send, create

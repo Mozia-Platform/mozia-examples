@@ -2,7 +2,7 @@
   "name": "mozia-chat-react-native",
   "version": "0.1.0",
   "private": true,
-  "description": "Mozia Chat for React Native (bare 0.77.3), on the published @mozia/react-native 0.2.0 and the chat relay. NOT YET SECURITY-QUALIFIED.",
+  "description": "Mozia Secure Chat for React Native (bare 0.77.3), on the published @mozia/react-native 0.4.0 and Core 1.7.0's access_policy (no trusted relay).",
   "scripts": {
     "config": "node scripts/write-config.mjs",
     "prepare-android": "./prepare-android.sh",
@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@mozia/js": "^0.4.0",
-    "@mozia/react-native": "^0.3.0",
+    "@mozia/js": "0.9.0",
+    "@mozia/react-native": "0.4.0",
     "@react-native-community/netinfo": "11.4.1",
     "react": "18.3.1",
     "react-native": "0.77.3",

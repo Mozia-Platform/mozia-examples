@@ -7,7 +7,7 @@ export interface ChatConfig {
   appKey: string;
   conversationsCollectionId: number;
   messagesCollectionId: number;
-  relayURL: string;
+  directoryCollectionId: number;
   realtime: { reverbKey: string; reverbHost: string; reverbPort: number; reverbSecure: boolean } | null;
 }
 
@@ -21,9 +21,8 @@ const loopbackToEmulator = (url: string) =>
  * Checks the values and builds the configuration, or throws a ConfigurationError.
  *
  * On Android, `127.0.0.1` and `localhost` become `10.0.2.2` (the emulator's address for the
- * development machine) in the server, relay and Reverb addresses, unless
- * MOZIA_ANDROID_SERVER_URL / MOZIA_ANDROID_CHAT_RELAY_URL name others (a phone's https
- * development backend). A release build must use https for both.
+ * development machine) in the server and Reverb addresses, unless MOZIA_ANDROID_SERVER_URL names
+ * another (a phone's https development backend). A release build must use https.
  */
 export function parseChatConfig(
   values: Record<string, string | undefined>,
@@ -67,7 +66,7 @@ export function parseChatConfig(
     appKey,
     conversationsCollectionId: id('MOZIA_PUBLIC_CONVERSATIONS_COLLECTION_ID'),
     messagesCollectionId: id('MOZIA_PUBLIC_MESSAGES_COLLECTION_ID'),
-    relayURL: url('MOZIA_PUBLIC_CHAT_RELAY_URL', 'MOZIA_ANDROID_CHAT_RELAY_URL'),
+    directoryCollectionId: id('MOZIA_PUBLIC_DIRECTORY_COLLECTION_ID'),
     realtime,
   };
 }

@@ -2,7 +2,7 @@
   "name": "mozia-chat-electron",
   "version": "0.1.0",
   "private": true,
-  "description": "Mozia Chat for desktop (Electron), on the published @mozia/js 0.3.0 and the trusted chat relay. NOT YET SECURITY-QUALIFIED.",
+  "description": "Mozia Secure Chat for desktop (Electron), on the published @mozia/js 0.9.0 and Core 1.7.0's access_policy (no trusted relay).",
   "type": "module",
   "main": "src/main/main.js",
   "engines": {
@@ -17,7 +17,7 @@
     "build:linux": "vite build && electron-builder --linux tar.gz --publish never"
   },
   "dependencies": {
-    "@mozia/js": "^0.4.0",
+    "@mozia/js": "0.9.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },

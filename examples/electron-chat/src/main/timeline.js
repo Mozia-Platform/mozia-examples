@@ -1,23 +1,25 @@
 // One conversation's messages, safe against duplicates. Messages are keyed by record id; a
 // send in flight is keyed by its client_msg_id and replaced by its record when either the
-// relay's answer or the realtime event arrives first. Realtime is best effort with no replay,
+// create response or the realtime event arrives first. Realtime is best effort with no replay,
 // so the app re-reads history after every reconnect and merges it here.
 
-// TODO(@mozia/js 0.4.0): drop; 0.4.0 normalises a list-shaped `data` when it decodes (Core
-// 1.2.0 stops sending one at all).
 function asObject(value) {
   if (Array.isArray(value)) return Object.fromEntries(value.map((v, i) => [String(i), v]));
   return value !== null && typeof value === 'object' ? value : {};
 }
 
-/** A message as the renderer shows it, from a record of the `messages` collection. */
+/**
+ * A message as the renderer shows it, from a record of the `messages` collection. On Core 1.7.0
+ * the sender is the SERVER-ASSIGNED author (record.author = { id, name }), not a client field.
+ */
 export function toMessage(record) {
   const d = asObject(record.data);
+  const author = record.author !== null && typeof record.author === 'object' ? record.author : null;
   return {
     id: record.id,
     body: typeof d.body === 'string' ? d.body : '',
-    senderId: Number.isInteger(d.sender_id) ? d.sender_id : null,
-    senderName: typeof d.sender_name === 'string' ? d.sender_name : null,
+    senderId: Number.isInteger(author?.id) ? author.id : (Number.isInteger(d.sender_id) ? d.sender_id : null),
+    senderName: typeof author?.name === 'string' ? author.name : null,
     clientMsgId: typeof d.client_msg_id === 'string' ? d.client_msg_id : null,
     createdAt: typeof record.created_at === 'string' ? record.created_at : null,
     state: 'sent',
@@ -36,11 +38,26 @@ export function addRecords(timeline, records) {
   }
 }
 
-/** The relay's answer to a send: { id, client_msg_id }. The body is the app's own. */
-export function confirmSend(timeline, { id, client_msg_id: clientMsgId }) {
-  const pending = timeline.pending.get(clientMsgId);
-  timeline.pending.delete(clientMsgId);
-  if (!timeline.byId.has(id) && pending) timeline.byId.set(id, { ...pending, id, state: 'sent' });
+/**
+ * Reconciles the sender's own send with the record Core returned from `records.create`. The
+ * server-assigned author is preferred; the optimistic pending (the sender themselves) fills any
+ * field the create response omits, so the message never loses its sender name between send and
+ * the next read.
+ */
+export function confirmSend(timeline, record) {
+  const message = toMessage(record);
+  const clientMsgId = message.clientMsgId;
+  const pending = clientMsgId ? timeline.pending.get(clientMsgId) : null;
+  if (clientMsgId) timeline.pending.delete(clientMsgId);
+  if (!timeline.byId.has(message.id)) {
+    timeline.byId.set(message.id, {
+      ...message,
+      body: message.body || pending?.body || '',
+      senderId: message.senderId ?? pending?.senderId ?? null,
+      senderName: message.senderName ?? pending?.senderName ?? null,
+      state: 'sent',
+    });
+  }
 }
 
 export function addPending(timeline, message) {

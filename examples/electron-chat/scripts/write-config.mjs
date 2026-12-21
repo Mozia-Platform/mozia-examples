@@ -3,8 +3,8 @@
 //
 //   npm run config [-- path/to/chat-public.env]
 //
-// The file is read by the MAIN process only. It holds public values; a key that isn't a
-// public client key is refused. The relay key never leaves backend/.generated/relay.env.
+// The file is read by the MAIN process only. It holds public values only; a key that isn't a
+// public client key is refused. On Core 1.7.0 there is no relay and no server key at all.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,7 @@ const KEYS = {
   MOZIA_PUBLIC_CLIENT_KEY: 'appKey',
   MOZIA_PUBLIC_CONVERSATIONS_COLLECTION_ID: 'conversationsCollectionId',
   MOZIA_PUBLIC_MESSAGES_COLLECTION_ID: 'messagesCollectionId',
-  MOZIA_PUBLIC_CHAT_RELAY_URL: 'relayURL',
+  MOZIA_PUBLIC_DIRECTORY_COLLECTION_ID: 'directoryCollectionId',
   MOZIA_PUBLIC_REVERB_KEY: 'reverbKey',
   MOZIA_PUBLIC_REVERB_HOST: 'reverbHost',
   MOZIA_PUBLIC_REVERB_PORT: 'reverbPort',

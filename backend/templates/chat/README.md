@@ -1,8 +1,13 @@
 # Template: Mozia Chat with a trusted relay
 
-> **NOT YET SECURITY-QUALIFIED.** The Secure Chat gate is closed
+> **DEPRECATED — superseded by [`templates/chat-secure`](../chat-secure/template.json) on Core
+> 1.7.0.** This template provisions the obsolete trusted-relay backend. The example chat apps now
+> use the secure, relay-free template and Core's `access_policy` (ADR 0001). Kept as the
+> historical record of the relay architecture.
+>
+> _Original note:_ **NOT YET SECURITY-QUALIFIED.** The Secure Chat gate was closed
 > ([docs/CHAT_PLAN.md](../../../docs/CHAT_PLAN.md)). This template is what the chat apps and
-> the relay run on. It is **not** the security fixture in `backend/chat/`, which keeps
+> the relay ran on. It is **not** the security fixture in `backend/chat/`, which keeps
 > measuring Core itself.
 
 `template.json` defines one dedicated app with five collections and the relay's key.

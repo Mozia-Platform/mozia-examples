@@ -2,7 +2,6 @@ import { Mozia } from '@mozia/react-native';
 
 import type { ChatConfig } from './config';
 import { describeError, isUnauthenticated } from './errors';
-import type { RelayClient } from './relay';
 import type { TokenStore } from './session';
 import { addPending, addRecords, confirmSend, createTimeline, failPending, removeRecord, view, type Message, type Timeline } from './timeline';
 
@@ -31,18 +30,18 @@ export interface ChatState {
 
 type Client = ReturnType<Mozia['withSession']>;
 type Stop = () => Promise<void>;
-type RecordLike = { id: number; data?: unknown; created_at?: string };
+type RecordLike = { id: number; data?: unknown; created_at?: string; created_by?: number | null };
 
 const PAGE = 50;
+const DIRECTORY_PAGE = 200;
 const initial: ChatState = {
   phase: 'restoring', account: null, conversations: [], openId: null, messages: [], hasOlder: false,
   live: null, online: true, busy: false, error: null, notice: null,
 };
 
-// No crypto.randomUUID on Hermes; unique enough per sender, and within the relay's id rules.
+// No crypto.randomUUID on Hermes; unique enough per sender, and within Core's client_msg_id rules.
 const clientMsgId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 
-// TODO(@mozia/react-native 0.3.0 with @mozia/js 0.4.0): drop; the SDK normalises list-shaped data.
 const fields = (r: RecordLike): Record<string, unknown> =>
   (r.data !== null && typeof r.data === 'object' && !Array.isArray(r.data) ? (r.data as Record<string, unknown>) : {});
 
@@ -52,14 +51,17 @@ function toConversation(r: RecordLike): Conversation {
     id: r.id,
     title: typeof d.title === 'string' ? d.title : '',
     memberIds: Array.isArray(d.member_ids) ? d.member_ids.filter((x): x is number => Number.isInteger(x)) : [],
-    creatorId: typeof d.creator_id === 'number' ? d.creator_id : null,
+    // On Core 1.7.0 the creator is the conversation's write-ACL holder, exposed as created_by.
+    creatorId: typeof r.created_by === 'number' ? r.created_by : (typeof d.creator_id === 'number' ? d.creator_id : null),
   };
 }
 
 /**
- * Everything the app does with Mozia: the official @mozia/react-native client (public key + the
- * user's session) for reads and realtime, and the chat relay for every write. Screens read it
- * with useSyncExternalStore. NOT YET SECURITY-QUALIFIED: senders are verified by the relay.
+ * Everything the app does with Mozia, through the official @mozia/react-native client (public key
+ * + the user's session). On Core >= 1.7.0 there is NO trusted relay: the client creates
+ * conversations and messages directly, and Core's parent-derived access_policy (ADR 0001) enforces
+ * membership, assigns the author (sender_id) and derives each message's read ACL from its
+ * conversation. Screens read this store with useSyncExternalStore.
  */
 export class ChatStore {
   private state: ChatState = initial;
@@ -76,7 +78,6 @@ export class ChatStore {
   constructor(
     private readonly config: ChatConfig,
     private readonly tokens: TokenStore,
-    private readonly relay: RelayClient,
   ) {
     this.anonymous = new Mozia({ serverURL: config.serverURL, appKey: config.appKey, timeoutMs: 15000, ...(config.realtime ?? {}) });
   }
@@ -158,9 +159,29 @@ export class ChatStore {
       phase: 'signedIn', account: { id: user.id, name: user.name ?? null, email: user.email ?? null }, error: null,
       notice: stored ? null : 'This device could not store the session, so you will need to log in again next time.',
     });
-    await this.relay.register(token);
+    await this.publishDirectory();
     await this.loadConversations();
     await this.watchConversations();
+  }
+
+  /**
+   * Publishes (or refreshes) this user's own public-read directory record so others can find them.
+   * Best effort: a failure must not block sign-in. Opting out would delete the record.
+   */
+  private async publishDirectory(): Promise<void> {
+    if (!this.config.directoryCollectionId || !this.client || !this.state.account) return;
+    const me = this.state.account;
+    try {
+      const existing = await this.client.records.query(this.config.appId, this.config.directoryCollectionId, { where: { app_user_id: me.id }, limit: 1 });
+      const rec = existing.data[0];
+      if (rec) {
+        await this.client.records.patch(this.config.appId, this.config.directoryCollectionId, rec.id, { name: me.name ?? null });
+      } else {
+        await this.client.records.create(this.config.appId, this.config.directoryCollectionId,
+          { app_user_id: me.id, name: me.name ?? null },
+          { acl: { read: { public: true }, write: { app_users: [me.id] } } });
+      }
+    } catch { /* directory is best-effort */ }
   }
 
   private async signedOut(notice: string | null): Promise<void> {
@@ -180,7 +201,18 @@ export class ChatStore {
 
   directory = async (): Promise<{ id: number; name: string | null }[]> => {
     try {
-      return await this.relay.directory(this.requireToken());
+      const page = await this.requireClient().records.query(this.config.appId, this.config.directoryCollectionId, { limit: DIRECTORY_PAGE });
+      const self = this.state.account?.id;
+      const seen = new Set<number>();
+      const out: { id: number; name: string | null }[] = [];
+      for (const r of page.data) {
+        const d = fields(r);
+        const uid = typeof d.app_user_id === 'number' ? d.app_user_id : null;
+        if (uid === null || uid === self || seen.has(uid)) continue;
+        seen.add(uid);
+        out.push({ id: uid, name: typeof d.name === 'string' ? d.name : null });
+      }
+      return out.sort((a, b) => a.id - b.id);
     } catch (error) {
       await this.report(error);
       return [];
@@ -188,21 +220,31 @@ export class ChatStore {
   };
 
   createConversation = (title: string, memberIds: number[]) => this.op(async () => {
-    const created = await this.relay.createConversation(this.requireToken(), title.trim(), memberIds);
+    const account = this.state.account;
+    if (!account) return;
+    const members = [...new Set([account.id, ...memberIds.filter((id) => id !== account.id)])];
+    const res = await this.requireClient().records.create(this.config.appId, this.config.conversationsCollectionId,
+      { title: title.trim(), member_ids: members },
+      { acl: { read: { app_users: members }, write: { app_users: [account.id] } } });
     await this.loadConversations();
-    await this.openConversationNow(created.id);
+    await this.openConversationNow(res.data.id);
   });
 
   changeMembers = (add: number[], remove: number[]) => this.op(async () => {
     const id = this.state.openId;
     if (!id) return;
-    const result = await this.relay.changeMembers(this.requireToken(), id, add, remove);
+    const current = this.conversationsById.get(id);
+    const creator = current?.creatorId ?? this.state.account?.id;
+    if (creator === undefined || creator === null) return;
+    const removeSet = new Set(remove);
+    const members = [...new Set([creator, ...(current?.memberIds ?? []).filter((m) => !removeSet.has(m)), ...add])];
+    // One PATCH to the conversation's read ACL. On Core 1.7.0 every message's read follows the
+    // parent's CURRENT ACL, so no message is touched and revocation takes effect at once.
+    await this.requireClient().records.patch(this.config.appId, this.config.conversationsCollectionId, id,
+      { member_ids: members },
+      { acl: { read: { app_users: members }, write: { app_users: [creator] } } });
     await this.loadConversations();
-    this.set({
-      notice: result.rewrite === 'complete'
-        ? 'Done: access updated for every message.'
-        : 'Access is being updated; earlier messages may stay readable to removed members for a short while.',
-    });
+    this.set({ notice: 'Done: access updated. Removed members immediately lose access to the whole history.' });
   });
 
   private async loadConversations(): Promise<void> {
@@ -274,8 +316,11 @@ export class ChatStore {
     addPending(this.timeline, { clientMsgId: cmid, body: text, senderId: account.id, senderName: account.name });
     this.publishMessages();
     try {
-      const sent = await this.relay.send(this.requireToken(), id, text, cmid);
-      confirmSend(this.timeline, sent);
+      // Secure contract: send ONLY { conversation_id, body, client_msg_id }. Core assigns the
+      // author (sender_id) and derives the read ACL from the conversation.
+      const res = await this.requireClient().records.create(this.config.appId, this.config.messagesCollectionId,
+        { conversation_id: id, body: text, client_msg_id: cmid });
+      confirmSend(this.timeline, res.data);
     } catch (error) {
       failPending(this.timeline, cmid, describeError(error));
       await this.report(error, { quiet: true });
@@ -376,10 +421,5 @@ export class ChatStore {
   private requireClient(): Client {
     if (!this.client) throw new Error('not signed in');
     return this.client;
-  }
-
-  private requireToken(): string {
-    if (!this.token) throw new Error('not signed in');
-    return this.token;
   }
 }

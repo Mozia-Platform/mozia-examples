@@ -1,10 +1,11 @@
-// Mozia Chat, Electron main process. NOT YET SECURITY-QUALIFIED (the Secure Chat gate is
-// closed): senders are verified by the chat relay, not by Mozia Core.
+// Mozia Chat, Electron main process. On Core >= 1.7.0 chat security is enforced by Core's
+// parent-derived access_policy (ADR 0001): Core assigns the message author and derives each
+// message's read access from its conversation. There is no trusted relay.
 //
 // Security posture (checked by `npm run lint`, scripts/check-security.mjs):
 //   - every renderer is sandboxed, with context isolation and no Node integration;
-//   - the renderer never talks to the network: its CSP has connect-src 'none', and Mozia and
-//     the relay are reached only from here, through ipc.js;
+//   - the renderer never talks to the network: its CSP has connect-src 'none', and Mozia Core
+//     is reached only from here, through ipc.js;
 //   - navigation, new windows, webviews and permission requests are all refused;
 //   - the session token stays in this process and in safeStorage (session-store.js).
 import { readFileSync } from 'node:fs';
@@ -16,13 +17,12 @@ import { app, BrowserWindow, ipcMain, safeStorage, session } from 'electron';
 import { ChatService } from './chat-service.js';
 import { ConfigurationError, parseConfig } from './config.js';
 import { registerIpc } from './ipc.js';
-import { createRelayClient } from './relay-client.js';
 import { createSessionStore } from './session-store.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rendererIndex = join(here, '..', '..', 'build', 'renderer', 'index.html');
 const rendererURL = pathToFileURL(rendererIndex).href;
-const BANNER = 'Not yet security-qualified: senders are verified by the chat relay, not by Mozia Core. Don\'t share anything private.';
+const BANNER = 'Example app on a local, disposable Mozia Core. Chat security is enforced by Core 1.7.0; still, don\'t put anything genuinely private in a demo.';
 
 app.enableSandbox();
 
@@ -79,7 +79,6 @@ app.whenReady().then(() => {
     const service = new ChatService({
       config,
       sessions: createSessionStore({ safeStorage, directory: app.getPath('userData') }),
-      relay: createRelayClient(config.relayURL),
       emit: (payload) => mainWindow?.webContents.send('chat:event', payload),
     });
     registerIpc({ ipcMain, service, isTrustedSender, extra: status });

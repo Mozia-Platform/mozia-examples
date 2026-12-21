@@ -3,8 +3,8 @@
 //
 //   npm run config [-- path/to/chat-public.env]
 //
-// Only public values are copied, and a key that isn't a PUBLIC client key is refused. The relay
-// key never leaves backend/.generated/relay.env.
+// Only public values are copied, and a key that isn't a PUBLIC client key is refused. On Core
+// 1.7.0 there is no relay and no server key at all.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +14,9 @@ const source = resolve(process.argv[2] ?? join(here, '..', '..', '..', 'backend'
 const target = join(here, '..', 'src', 'chat.config.json');
 const KEYS = [
   'MOZIA_PUBLIC_SERVER_URL', 'MOZIA_PUBLIC_APP_ID', 'MOZIA_PUBLIC_CLIENT_KEY',
-  'MOZIA_PUBLIC_CONVERSATIONS_COLLECTION_ID', 'MOZIA_PUBLIC_MESSAGES_COLLECTION_ID', 'MOZIA_PUBLIC_CHAT_RELAY_URL',
+  'MOZIA_PUBLIC_CONVERSATIONS_COLLECTION_ID', 'MOZIA_PUBLIC_MESSAGES_COLLECTION_ID', 'MOZIA_PUBLIC_DIRECTORY_COLLECTION_ID',
   'MOZIA_PUBLIC_REVERB_KEY', 'MOZIA_PUBLIC_REVERB_HOST', 'MOZIA_PUBLIC_REVERB_PORT', 'MOZIA_PUBLIC_REVERB_SECURE',
-  'MOZIA_ANDROID_SERVER_URL', 'MOZIA_ANDROID_CHAT_RELAY_URL',
+  'MOZIA_ANDROID_SERVER_URL',
 ];
 
 if (!existsSync(source)) {
